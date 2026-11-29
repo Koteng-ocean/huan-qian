@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=12';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=12';
-import { createStore, newId } from './store.js?v=12';
-import { avatarSVG } from './avatars.js?v=12';
-import { iconSVG } from './icons.js?v=12';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=12';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=13';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=13';
+import { createStore, newId } from './store.js?v=13';
+import { avatarSVG } from './avatars.js?v=13';
+import { iconSVG } from './icons.js?v=13';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=13';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -493,6 +493,7 @@ function TaxSheet({ ctx, onClose }) {
   return html`<${Sheet} title="退稅收據" onClose=${onClose} full footer=${html`<button class="btn" onClick=${() => ctx.open({ k: 'taxAdd' })}>拍一張免稅收據存起來</button>`}>
     <div class="note warn"><b>照片只是備份，收據正本一定要留著。</b>過海關時要拿得出正本和商品；退款還沒入帳前都不要丟。</div>
     <div class="card" style="margin-top:12px"><div class="row"><img src=${STK.bag} alt="" style="width:72px" /><div class="grow"><div class="sm ink2">我存了 ${items.length} 張，預估可退</div><div class="num" style="font-size:26px;color:var(--navy)">${money(est * 100, cur)}</div><div class="xs ink2">以 10% 估算，食品飲料是 8%；${!items.length ? '還沒存任何收據' : wait ? `還有 ${wait} 張沒退完` : '都處理完了'}</div></div></div></div>
+    <button class="card row" style="margin-top:12px;width:100%;text-align:left" onClick=${() => ctx.open({ k: 'shops' })}><span class="ico c-fund sm"><${Ico} n="coin" /></span><span class="grow"><b style="color:var(--navy)">優惠券條碼・各家手續費</b><span class="xs ink2" style="display:block">唐吉訶德、Bic Camera、松本清…結帳前先打開</span></span><span class="chev">›</span></button>
     <div class="sec"><div class="sec-h"><h2>我的免稅收據</h2></div>
       ${items.length ? html`<div class="list">${items.map(e => html`<button class="item" key=${e.id} onClick=${() => ctx.open({ k: 'taxAdd', edit: e })}><div class="ico c-shop"><${Ico} n="shop" /></div><div class="grow"><div class="t ell">${e.shop || '免稅購物'}<span class=${'tag ' + ((e.st || 0) === 2 ? 'ok' : (e.st || 0) === 1 ? '' : 'no')}>${TAX_ST[e.st || 0]}</span></div><div class="s ell">${dayLabel(e.date).md}${e.method ? ` · 退到${e.method}` : ''}${e.img ? ' · 有照片' : ''}</div></div><div class="amt"><b>${disp(e.amount || 0, 'JPY')}</b><span>約退 ${disp(Math.floor((e.amount || 0) * 10 / 110), 'JPY')}</span></div></button>`)}</div>`
         : html`<div class="card row"><img src=${STK.shop} alt="" style="width:76px" /><div class="sm ink2">在免稅店買東西時，把收據（和退款登記畫面或 QR code）拍下來存在這裡，離境那天一張一張對。</div></div>`}</div>
@@ -501,6 +502,41 @@ function TaxSheet({ ctx, onClose }) {
     <div class="sec"><div class="sec-h"><h2>新制怎麼退<span class="en">2026/11/1 起</span></h2></div>
       <div class="card">${TAX_STEPS.map(([t, d], i) => html`<div class="gstep" key=${t}><i>${i + 1}</i><div><b>${t}</b><p>${d}</p></div></div>`)}
         <p class="xs ink2" style="margin-top:8px">以上是 2026 年 11 月的一般規則整理，各機場、各店家的細節以現場和官方公告為準。</p></div></div>
+  <//>`;
+}
+// ───────── 優惠券條碼＋退稅公司手續費（2026/11 查）─────────
+const L = 'https://linshibi.com/?p=27381';
+const COUPONS = [
+  { n: '唐吉訶德', en: 'Don Quijote', off: '含稅滿 ¥11,000 折 5%、滿 ¥33,000 折 7%', fee: '退稅手續費 0（機場領現金除外）', op: 'J-TaxRefund', exp: '沒有期限', tip: '條碼是現場產生的，截圖不能用，手機要有網路。結帳前就先給店員看。',
+    links: [['條碼 1', 'https://japanportal.donki-global.com/coupon/?ptcd=0054000103'], ['條碼 2', 'https://japanportal.donki-global.com/coupon/?ptcd=0076000203'], ['條碼 3', 'https://japanportal.donki-global.com/coupon/?ptcd=0026000103'], ['條碼 4', 'https://reurl.cc/54yOlV']] },
+  { n: 'Bic Camera', en: '含 Kojima、Sofmap', off: '未稅滿 ¥5,000：電器 7%、藥妝日用品 5%、清酒 3%', fee: '退稅手續費 0', op: 'J-TaxRefund', exp: '到 2027/4/30', tip: 'Apple、Switch 主機、勞力士等不折。條碼掃不到就把圖放大、螢幕調亮。',
+    links: [['條碼 1', 'https://japantravel.navitime.com/zh-tw/area/jp/guide/NTCbiccamera001-zh-tw/'], ['條碼 2', 'https://reurl.cc/XRy9rR'], ['條碼 3', 'https://www.letsgojp.com/archives/2059/'], ['條碼 4', 'https://linshibi.com/?p=20013']] },
+  { n: '松本清', en: 'Matsumoto Kiyoshi', off: '滿 ¥10,000 折 3%、¥30,000 折 5%、¥50,000 折 7%', fee: '手續費約 0.33%', op: 'J-TaxRefund', exp: '到 2027/3/31', tip: '', links: [['條碼 1', 'https://reurl.cc/ZVvMgM'], ['備用（總整理）', L]] },
+  { n: 'Cocokara Fine', en: '', off: '滿 ¥10,000 折 3%、¥30,000 折 5%、¥50,000 折 7%', fee: '手續費約 0.33%', op: 'J-TaxRefund', exp: '到 2027/3/31', tip: '跟松本清是不同張券。', links: [['條碼 1', 'https://reurl.cc/xvAkGV'], ['備用（總整理）', L]] },
+  { n: 'SUNDRUG 尚都樂客', en: '', off: '滿 ¥10,000 折 3%、¥30,000 折 5%、¥50,000 折 7%', fee: '退稅手續費 0', op: '', exp: '沒有期限', tip: '', links: [['條碼 1', 'https://reurl.cc/lyAXWE'], ['備用（總整理）', L]] },
+  { n: '鶴羽藥妝', en: 'TSURUHA', off: '滿 ¥10,000 折 3%、¥30,000 折 5%、¥50,000 折 7%', fee: '退稅手續費 0', op: 'J-TaxRefund', exp: '沒有期限', tip: '', links: [['條碼 1', 'https://reurl.cc/VMlerQ'], ['備用（總整理）', L]] },
+  { n: 'SUGI 杉藥局', en: '', off: '滿 ¥10,000 折 4%、¥30,000 折 6%、¥50,000 折 8%', fee: '每筆約 ¥160', op: 'Global Blue', exp: '到 2027/2/28', tip: '', links: [['條碼 1', 'https://reurl.cc/nq5Xae'], ['備用（總整理）', L]] },
+  { n: '大國藥妝', en: 'Daikoku', off: '滿 ¥10,000 折 3%、¥30,000 折 5%、¥50,000 折 8%', fee: '退稅手續費 0', op: '', exp: '', tip: '只收官方臉書上的那張券。', links: [['官方臉書券', 'https://www.facebook.com/share/p/1AhZSxq8Ai/'], ['備用（總整理）', L]] },
+  { n: '多慶屋', en: 'Takeya', off: '滿 ¥5,000 折 5%、¥30,000 折 7%', fee: '退稅手續費 0', op: 'J-TaxRefund', exp: '到 2027/4/30', tip: '', links: [['條碼 1', 'https://reurl.cc/kygQpK'], ['備用（總整理）', L]] }];
+const OPERATORS = [
+  ['J-TaxRefund', '網頁登記，不用裝 App', [['唐吉訶德、Bic Camera、多慶屋、鶴羽', '0'], ['松本清、Cocokara Fine', '約 0.33%'], ['UNIQLO、GU、東武百貨', '約 1%'], ['駿河屋', '4%']]],
+  ['Global Blue', '百貨公司最常見', [['高島屋', '約 1.55%'], ['大丸、松坂屋、阪急、Yodobashi', '約 2.3%'], ['SUGI 杉藥局', '每筆約 ¥160']]],
+  ['PIE VAT', '要裝 App', [['三井 Outlet、LaLaport', '1.5%'], ['澀谷 109', '1.55%'], ['Montbell', '2～3%']]],
+  ['JPrefund', '另收匯款費', [['3COINS', '每張 ¥320'], ['FANCL', '3.5%']]],
+  ['Planet', '沖繩較常見', [['AEON 永旺', '1.5%']]],
+  ['Ocean', 'LINE 登記', [['Animate 安利美特', '2.1%＋提領費']]]];
+function ShopSheet({ ctx, onClose }) {
+  return html`<${Sheet} title="優惠券・退稅公司" onClose=${onClose} full>
+    <div class="note warn"><b>先出示優惠券，再結帳。</b>折扣券和退稅是兩回事：券在店裡現折，消費稅要到機場過海關後才退。</div>
+    <div class="sec"><div class="sec-h"><h2>優惠券條碼<span class="en">點開就是條碼</span></h2></div>
+      ${COUPONS.map(c => html`<div class="card cpn" key=${c.n}><div class="row" style="align-items:baseline;gap:8px"><b class="cn">${c.n}</b>${c.en && html`<span class="xs ink2 ell">${c.en}</span>`}</div>
+        <div class="co">${c.off}</div><div class="xs ink2">${c.fee}${c.op ? `（${c.op}）` : ''}${c.exp ? `　·　券${c.exp}` : ''}</div>${c.tip && html`<div class="xs ctip">${c.tip}</div>`}
+        <div class="clinks">${c.links.map(([t, u], i) => html`<a key=${u} class=${i ? 'mini' : 'btn sm2'} href=${u} target="_blank" rel="noopener noreferrer">${i ? t : '開啟條碼'}</a>`)}</div></div>`)}
+      <p class="xs ink2" style="margin-top:10px">條碼由各店或合作網站提供，一個打不開就換下一個。折扣和期限店家可能隨時調整，以現場為準。</p></div>
+    <div class="sec"><div class="sec-h"><h2>退稅公司與手續費</h2></div>
+      <div class="note">用哪一家是店決定的，不能自己選。百分比多半是算在<b>未稅購物金額</b>上，所以 1.5% 大約等於退稅金額少掉一成半。在機場領現金會再扣 5～12%，退回信用卡最划算。</div>
+      ${OPERATORS.map(([n, d, rows]) => html`<div class="card ops" key=${n}><div class="row" style="align-items:baseline;gap:8px"><b class="cn">${n}</b><span class="xs ink2">${d}</span></div>${rows.map(([a, b]) => html`<div class="oprow" key=${a}><span class="grow">${a}</span><b>${b}</b></div>`)}</div>`)}
+      <p class="xs ink2" style="margin-top:10px">2026 年 11 月整理自媒體與部落客的彙整，部分店家還沒正式公告，實際以結帳時店員說明為準。</p></div>
   <//>`;
 }
 function TaxAddSheet({ ctx, edit, onClose }) {
@@ -729,7 +765,7 @@ function Home({ ctx }) {
     ${alerts.length > 0 && html`<div class="card alerts">${alerts.map((a, i) => html`<div class="arow" key=${i}><button class="row grow" style="text-align:left;min-width:0" onClick=${a.go}><span class=${'adot ' + a.tone}></span><div class="grow"><b>${a.title}</b><span class="ell">${a.sub}</span></div></button>${a.action || html`<span class="chev">›</span>`}</div>`)}</div>`}
 
     ${/* ③ 想做什麼，一點就到 */ ''}
-    <div class="card qgrid">${[['add', STK.calc, '記一筆分帳'], ['draft', STK.read, '先拍再分'], ['fundOut', STK.piggy, '公費請款'], ['transfer', STK.bag, '還錢・收錢'], ['personal', STK.shop, '個人花費'], ['tax', STK.wallet, '退稅收據'], ['me', STK.think, '代辦清單'], ['guide', STK.hi, '怎麼用']].map(([k, img, t]) => html`<button class="qi" key=${k} onClick=${() => (k === 'me' ? ctx.go('me') : ctx.open({ k }))}><span class="qim"><img src=${img} alt="" /></span><span>${t}</span></button>`)}</div>
+    <div class="card qgrid">${[['add', STK.calc, '記一筆分帳'], ['draft', STK.read, '先拍再分'], ['fundOut', STK.piggy, '公費請款'], ['transfer', STK.bag, '還錢・收錢'], ['personal', STK.shop, '個人花費'], ['tax', STK.wallet, '退稅收據'], ['shops', STK.rich, '優惠券'], ['me', STK.think, '代辦清單']].map(([k, img, t]) => html`<button class="qi" key=${k} onClick=${() => (k === 'me' ? ctx.go('me') : ctx.open({ k }))}><span class="qim"><img src=${img} alt="" /></span><span>${t}</span></button>`)}</div>
 
     ${drafts.length > 0 && html`<div class="sec"><div class="sec-h"><h2>還沒分的收據<span class="en">${drafts.length} 張</span></h2></div>
       <div class="hscroll drafts">${drafts.map(dr => html`<div class="draft" key=${dr.id}>${dr.img ? html`<${Photo} ctx=${ctx} id=${dr.img} />` : html`<div class="photo ph">沒有照片</div>`}
@@ -906,6 +942,7 @@ function MeTab({ ctx }) {
         : html`<div class="card row"><img src=${STK.shop} alt="" style="width:86px" /><div class="sm ink2">自己買的藥妝、伴手禮記在這裡。<br />不用跟別人分的花費，不會算進大家的分帳。</div></div>`}</div>
     <div class="sec"><div class="list">
       <button class="item" onClick=${() => ctx.open({ k: 'tax' })}><div class="ico c-shop"><${Ico} n="shop" /></div><div class="grow"><div class="t">退稅收據</div><div class="s">免稅收據備份、離境檢查表、新制說明</div></div><span class="mute">›</span></button>
+      <button class="item" onClick=${() => ctx.open({ k: 'shops' })}><div class="ico c-fund"><${Ico} n="coin" /></div><div class="grow"><div class="t">優惠券・退稅公司</div><div class="s">唐吉訶德、Bic 等條碼，各家退稅手續費</div></div><span class="mute">›</span></button>
       <button class="item" onClick=${() => ctx.open({ k: 'guide' })}><div class="ico c-other"><${Ico} n="guide" /></div><div class="grow"><div class="t">怎麼分帳</div><div class="s">誰記、怎麼記、公費與清算的說明</div></div><span class="mute">›</span></button>
       <button class="item" onClick=${() => ctx.open({ k: 'activity' })}><div class="ico c-transit"><${Ico} n="log" /></div><div class="grow"><div class="t">活動紀錄</div><div class="s">誰新增、修改、刪除了什麼</div></div><span class="mute">›</span></button>
       <button class="item" onClick=${() => ctx.open({ k: 'transfer' })}><div class="ico c-tr"><${Ico} n="tr" /></div><div class="grow"><div class="t">登記還款／私下借錢</div><div class="s">有人先還錢了，記一下</div></div><span class="mute">›</span></button>
@@ -1033,6 +1070,7 @@ function App() {
     ${sheet && sheet.k === 'guide' && html`<${GuideSheet} onClose=${close} />`}
     ${sheet && sheet.k === 'draft' && html`<${DraftSheet} ctx=${ctx} onClose=${close} />`}
     ${sheet && sheet.k === 'tax' && html`<${TaxSheet} ctx=${ctx} onClose=${close} />`}
+    ${sheet && sheet.k === 'shops' && html`<${ShopSheet} ctx=${ctx} onClose=${close} />`}
     ${sheet && sheet.k === 'taxAdd' && html`<${TaxAddSheet} key=${(sheet.edit && sheet.edit.id) || 'newt'} ctx=${ctx} edit=${sheet.edit} onClose=${close} />`}
     ${sheet && sheet.k === 'personal' && html`<${PersonalSheet} key=${(sheet.edit && sheet.edit.id) || 'new'} ctx=${ctx} edit=${sheet.edit} onClose=${close} />`}
     ${sheet && sheet.k === 'detail' && html`<${DetailSheet} key=${sheet.id} ctx=${ctx} id=${sheet.id} onClose=${close} />`}

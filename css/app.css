@@ -655,3 +655,9 @@ html, body { background: #F2F2F3; }
 body::after { content: ""; position: fixed; left: 0; right: 0; bottom: -80px; height: calc(80px + 10px + var(--safe-b) + 68px + 22px); z-index: 29; pointer-events: none;
   background: linear-gradient(to bottom, rgba(250,250,250,0), var(--bg) 26px, var(--bg)); }
 .page { padding-bottom: calc(68px + var(--safe-b) + 76px); }
+
+/* v13：優惠券・退稅公司 */
+.cpn, .ops { margin-top: 12px; padding: 16px 18px; } .cn { font-size: 16.5px; color: var(--navy); font-weight: 700; white-space: nowrap; }
+.co { margin: 6px 0 4px; font-size: 14.5px; color: var(--ink); line-height: 1.5; } .ctip { color: #8A5A0A; margin-top: 4px; }
+.clinks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } .clinks a { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; min-height: 38px; } .clinks a.btn { color: #fff; width: auto; }
+.oprow { display: flex; gap: 12px; padding: 9px 0; font-size: 14px; color: var(--ink); border-top: 1px solid var(--line); } .ops .row { margin-bottom: 8px; } .oprow b { font-family: var(--num); color: var(--navy); white-space: nowrap; }
