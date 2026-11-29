@@ -771,3 +771,11 @@ body:has(.whoami)::after { display: none; }
 .toast.talk { align-items: center; gap: 10px; padding: 10px 18px 10px 10px; border-radius: 24px; background: #fff; color: var(--navy); box-shadow: 0 0 0 1px rgba(30,50,80,.06), 0 16px 34px -14px rgba(30,50,80,.45); width: max-content; max-width: min(calc(100vw - 32px), 360px); }
 .toast.talk img { width: 58px; flex: none; margin: -4px 0; } .toast.talk .tt b { font-size: 15.5px; color: var(--plus); } .toast.talk .tt span { color: var(--ink); opacity: 1; font-size: 13.5px; }
 .toast.talk.act button { background: var(--soft); color: var(--slate); }
+
+/* v26：日期欄在 iPhone 上文字置中對齊；標題列右側的小按鈕不換行 */
+input.fld[type="date"] { -webkit-appearance: none; appearance: none; display: flex; align-items: center; line-height: normal; min-height: 54px; text-align: left; }
+input.fld[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; line-height: 1.2; } input.fld[type="date"]::-webkit-datetime-edit { padding: 0; line-height: 1.2; }
+.lbl .r { display: inline-flex; gap: 6px; flex: none; } .lbl { flex-wrap: wrap; row-gap: 6px; }
+
+/* v27：誰欠我錢 */
+.crow.same { background: var(--soft); border-radius: 14px; padding: 8px 12px; margin-bottom: 6px; border: 0 !important; } .crow.same input { background: #fff; }
