@@ -1,9 +1,9 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js';
-import { CONFIG, CATS, CAT, STK } from './config.js';
-import { createStore, newId } from './store.js';
-import { avatarSVG } from './avatars.js';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payerOf } from './calc.js';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=3';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=3';
+import { createStore, newId } from './store.js?v=3';
+import { avatarSVG } from './avatars.js?v=3';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payerOf } from './calc.js?v=3';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
