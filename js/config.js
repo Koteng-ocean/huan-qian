@@ -8,7 +8,7 @@ export const CONFIG = {
 
   // ★ 雲端同步：把 Firebase Realtime Database 的網址貼在這裡（見 README）。
   //   留空 = 單機試用模式（資料只存在這支手機）。
-  dbUrl: '',
+  dbUrl: 'https://huan-qian-default-rtdb.asia-southeast1.firebasedatabase.app',
   // 帳本代號：同一個資料庫可放多本帳，改代號就是一本全新的帳。
   tripId: 'japan-2026',
 
