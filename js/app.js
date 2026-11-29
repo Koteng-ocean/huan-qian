@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=16';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=16';
-import { createStore, newId } from './store.js?v=16';
-import { avatarSVG } from './avatars.js?v=16';
-import { iconSVG } from './icons.js?v=16';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=16';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=17';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=17';
+import { createStore, newId } from './store.js?v=17';
+import { avatarSVG } from './avatars.js?v=17';
+import { iconSVG } from './icons.js?v=17';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=17';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -123,6 +123,8 @@ const CatCards = ({ value, onPick }) => html`<div class="catcards">${CATS.map(c 
 function AddSheet({ ctx, edit, preset, onClose }) {
   const { me, all } = ctx;
   const last = useMemo(() => all.filter(e => e.type === 'expense' && !e.deleted && e.by === me && !e.fund).sort((a, b) => b.at - a.at)[0], []);
+  const groups = useMemo(() => { const m = {}; all.filter(e => e.type === 'expense' && !e.deleted && !e.fund && e.people.length > 1 && (e.by === me || e.people.includes(me))).sort((a, b) => b.at - a.at).slice(0, 40).forEach((e, i) => { const k = e.people.slice().sort().join(','); m[k] = m[k] || { k, ids: e.people.slice().sort(), n: 0, first: i }; m[k].n++; });
+    return Object.values(m).sort((a, b) => (a.first === 0 ? -1 : b.first === 0 ? 1 : b.n - a.n || a.first - b.first)).slice(0, 4); }, []);
   const [step, setStep] = useState(0);
   const keeper = (() => { const k = Object.entries(ctx.S.fundHeld).sort((a, b) => b[1] - a[1])[0]; return k && k[1] > 0 ? k[0] : me; })();
   const [d, setD] = useState(() => edit ? {
@@ -140,6 +142,7 @@ function AddSheet({ ctx, edit, preset, onClose }) {
   });
   const set = patch => setD(o => ({ ...o, ...(typeof patch === 'function' ? patch(o) : patch) }));
   const [openItem, setOpenItem] = useState(-1);
+  useEffect(() => { if (edit || (preset && preset.title)) return; const t = setTimeout(() => { const el = document.querySelector('.sheet input.fld'); if (el) try { el.focus({ preventScroll: true }); } catch { /* ignore */ } }, 80); return () => clearTimeout(t); }, []);
   const isFund = d.payMode === 'fund', isMulti = d.payMode === 'multi', treat = d.treat && d.payMode === 'one';
   const firstId = isFund ? d.handler : isMulti ? d.payers[0] : d.payer;
 
@@ -225,7 +228,8 @@ function AddSheet({ ctx, edit, preset, onClose }) {
   return html`<${Sheet} title=${edit ? '修改這一筆' : isFund ? '公費支出' : '記一筆分帳'} modal onClose=${step > 0 ? () => setStep(step - 1) : quit} full left=${step > 0 ? '‹ 上一步' : '取消'}
     right=${step > 0 && html`<button onClick=${quit}>取消</button>`}
     footer=${html`${dup && step > 0 && html`<div class="hint">同一天已有同金額的「${dup.title}」（${nameOf(dup.by)} 記的），確定不是同一筆？</div>`}<div class=${'hint' + (err ? '' : ' ok')}>${err || hints[step]}</div>
-      <button class="btn" disabled=${!!err} onClick=${() => (step < 2 ? setStep(step + 1) : save())}>${step < 2 ? `下一步：${STEPS[step + 1]}` : edit ? '儲存修改' : '記下來'}</button>`}>
+      ${step === 0 && !edit && !r.errs[2] && d.payMode === 'one' && !d.treat ? html`<div class="row" style="gap:8px"><button class="btn ghost" style="flex:1" onClick=${() => setStep(1)}>細調</button><button class="btn" style="flex:2.4" onClick=${save}>直接記下 · ${r.people.length} 人均分、${d.payer === me ? '我' : nameOf(d.payer)}先付</button></div>`
+        : html`<button class="btn" disabled=${!!err} onClick=${() => (step < 2 ? setStep(step + 1) : save())}>${step < 2 ? `下一步：${STEPS[step + 1]}` : edit ? '儲存修改' : '記下來'}</button>`}`}>
     <div class="steps">${STEPS.map((s, i) => html`<button type="button" key=${s} class=${i === step ? 'on' : i < step ? 'done' : ''} disabled=${i > step && !!r.errs[i - 1]} onClick=${() => setStep(i)}><i>${i < step ? '✓' : i + 1}</i>${s}</button>`)}</div>
 
     ${step === 0 && html`
@@ -239,6 +243,9 @@ function AddSheet({ ctx, edit, preset, onClose }) {
       ${d.mode === 'items' ? html`<div class="note">下一步逐項輸入「誰的、什麼東西、多少錢」，總額會自動加總。</div>`
         : html`<${AmountBox} cur=${d.currency} setCur=${c => set({ currency: c })} value=${d.amount} onInput=${v => set({ amount: v, amtTouched: true, barAmt: '' })} />`}
       ${d.mode === 'items' && html`<div class="row" style="margin-top:10px"><span class="sm ink2 grow">幣別</span><${CurSeg} value=${d.currency} onChange=${c => set({ currency: c })} /></div>`}
+      ${!edit && d.mode !== 'items' && html`<div class="lbl">誰有份<small>點一組就選好，也可以下一步再選</small></div>
+        <div class="hscroll grps">${groups.map((g, i) => html`<button type="button" key=${g.k} class=${'grp' + (d.people.slice().sort().join(',') === g.k ? ' on' : '')} onClick=${() => set({ people: g.ids.slice() })}><${Avs} ids=${ordered(g.ids, me)} max=${4} /><span>${i === 0 && g.first === 0 ? '同上一筆' : '常用'} · ${g.ids.length} 人</span></button>`)}
+          <button type="button" class=${'grp' + (d.people.length === IDS.length ? ' on' : '')} onClick=${() => set({ people: IDS.slice() })}><span>全員 ${IDS.length} 人</span></button></div>`}
       ${dup && html`<div class="note warn">同一天已經有一筆同金額的帳：「${dup.title}」${orig(dup.amount, dup.currency)}（${nameOf(dup.by)} 記的）。如果是同一筆就不用再記，按取消即可。</div>`}
       <div class="two" style="margin-top:4px"><div><div class="lbl">日期</div><input class="fld" type="date" value=${d.date} onInput=${e => set({ date: e.target.value })} /></div>
         <div><div class="lbl">備註</div><input class="fld" placeholder="可不填" value=${d.note} onInput=${e => set({ note: e.target.value })} /></div></div>
@@ -703,7 +710,10 @@ function EntryRow({ e, ctx }) {
     <div class="grow"><div class="t ell">${m.title}${n > 0 && html`<span class="tag">異議 ${n}</span>`}${needAck(e, me) && html`<span class="tag">待我確認</span>`}</div><div class="s ell">${m.sub}${e.note ? ` · ${e.note}` : ''}${e.img ? ' · 有照片' : ''}</div></div>
     <div class="amt"><b>${ctx.show(e)}</b><span>${sub2}</span></div></button>`;
 }
+let INSTALL = null; if (typeof window !== 'undefined') window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); INSTALL = e; });
 function Home({ ctx }) {
+  const UA = navigator.userAgent, inLine = /\bLine\//i.test(UA), isIOS = /iPhone|iPad|iPod/i.test(UA), inst = !!INSTALL;
+  const [a2, setA2] = useState(() => { try { return !(window.matchMedia('(display-mode: standalone)').matches || navigator.standalone) && !localStorage.getItem('hym:a2hs'); } catch { return false; } });
   const { S, me, cur, all } = ctx;
   const [q, setQ] = useState(''), [day, setDay] = useState(''), [sumOpen, setSumOpen] = useState('');
   const group = useMemo(() => all.filter(e => !e.deleted && isGroup(e)), [all]);
@@ -753,6 +763,11 @@ function Home({ ctx }) {
     ${!ctx.store.cloud && html`<div class="banner">單機試用中：資料只存在這支手機。</div>`}
     ${warn && html`<div class="banner">${ctx.store.error ? `${ctx.store.error}，${ctx.store.pending} 筆還沒送出，請截圖告訴柯騰` : ctx.store.status === 'connecting' ? '連線中…' : ctx.store.pending ? `網路不穩，有 ${ctx.store.pending} 筆等連上線後自動送出` : '目前離線，先照常記，連上線會自動同步'}</div>`}
 
+    ${a2 && html`<div class="card a2">
+      <div class="row"><img src=${STK.go} alt="" /><div class="grow"><b>${inLine ? '先用瀏覽器打開，之後才找得到' : '加到主畫面，下次一點就開'}</b>
+        <span>${inLine ? '現在是在 LINE 裡面開的，關掉就要回聊天室翻連結。' : isIOS ? '點下方（或上方）的「分享」圖示 → 往下找「加入主畫面」。' : inst ? '按右邊的按鈕就會裝到桌面。' : '點右上角 ⋮ → 「加到主畫面」或「安裝應用程式」。'}${inLine ? '打開後要再輸入一次名字。' : ''}</span></div></div>
+      <div class="row" style="gap:8px;margin-top:10px;justify-content:flex-end"><button class="mini" onClick=${() => { try { localStorage.setItem('hym:a2hs', '1'); } catch { /* ignore */ } setA2(false); }}>不用了</button>
+        ${inLine ? html`<a class="btn sm2" style="width:auto;padding:0 16px;text-decoration:none;color:#fff;display:inline-flex;align-items:center" href=${location.origin + location.pathname + '?openExternalBrowser=1'}>用 Safari／Chrome 開啟</a>` : inst ? html`<button class="btn sm2" style="width:auto;padding:0 16px" onClick=${() => { INSTALL.prompt(); INSTALL = null; setA2(false); }}>安裝</button>` : ''}</div></div>`}
     ${/* ① 我的狀態 */ ''}
     <div class="hero"><div class="arch" dangerouslySetInnerHTML=${{ __html: ARCH }}></div><img class="masc" src=${even ? STK.coin : net > 0 ? STK.bag : STK.wallet} alt="" />
       <button class="txt" style="display:block;text-align:left" onClick=${() => ctx.go('settle')}><div class="hello">${nameOf(me)}，${fin ? '最後要轉的帳' : '你跟大家互相墊的錢'}</div>
@@ -784,7 +799,7 @@ function Home({ ctx }) {
       <button class="link" onClick=${() => ctx.open({ k: 'guide' })}>看完整說明</button></div>`}
 
     ${/* ④ 帳目：預設只看今天 */ ''}
-    ${group.length > 0 && html`<div class="sec"><div class="sec-h"><h2>${showAll || q || day ? '全部的帳' : '今天的帳'}</h2>${(older > 0 || showAll) && html`<button class="link" onClick=${() => { setShowAll(!showAll); setQ(''); setDay(''); }}>${showAll ? '只看今天' : `看全部 ${group.length} 筆`}</button>`}</div>
+    ${group.length > 0 && html`<div class="sec"><div class="sec-h"><h2>${showAll || q || day ? '全部的帳' : '今天的帳'}</h2><button class="link" style="margin-right:auto;margin-left:10px" onClick=${ctx.act.copySummary}>複製摘要</button>${(older > 0 || showAll) && html`<button class="link" onClick=${() => { setShowAll(!showAll); setQ(''); setDay(''); }}>${showAll ? '只看今天' : `看全部 ${group.length} 筆`}</button>`}</div>
       ${showAll && html`<div class="search" style="margin-top:0">${I.search}<input placeholder="搜尋店名、品項，或打 @名字" value=${q} onInput=${e => setQ(e.target.value)} enterkeyhint="search" />${q && html`<button class="mute" onClick=${() => setQ('')}>清除</button>`}</div>
         ${days.length > 1 && html`<div class="hscroll" style="margin-top:6px"><button class=${'daychip' + (!day ? ' on' : '')} onClick=${() => setDay('')}>全部</button>
           ${days.map(d => html`<button key=${d} class=${'daychip' + (day === d ? ' on' : '')} onClick=${() => setDay(day === d ? '' : d)}>${dayLabel(d).md} ${dayLabel(d).w}</button>`)}</div>`}`}
@@ -950,6 +965,9 @@ function MeTab({ ctx }) {
       <button class="item" onClick=${() => ctx.open({ k: 'shops' })}><div class="ico c-fund"><${Ico} n="coin" /></div><div class="grow"><div class="t">優惠券・退稅公司</div><div class="s">唐吉訶德、Bic 等條碼，各家退稅手續費</div></div><span class="mute">›</span></button>
       <button class="item" onClick=${() => ctx.open({ k: 'guide' })}><div class="ico c-other"><${Ico} n="guide" /></div><div class="grow"><div class="t">怎麼分帳</div><div class="s">誰記、怎麼記、公費與清算的說明</div></div><span class="mute">›</span></button>
       <button class="item" onClick=${() => ctx.open({ k: 'activity' })}><div class="ico c-transit"><${Ico} n="log" /></div><div class="grow"><div class="t">活動紀錄</div><div class="s">誰新增、修改、刪除了什麼</div></div><span class="mute">›</span></button>
+      <button class="item" onClick=${ctx.act.copySummary}><div class="ico c-other"><${Ico} n="log" /></div><div class="grow"><div class="t">複製今日摘要</div><div class="s">貼到 LINE 群：今天花多少、誰還沒確認</div></div><span class="mute">›</span></button>
+      <button class="item" onClick=${() => ctx.act.exportAll('csv')}><div class="ico c-stay"><${Ico} n="check" /></div><div class="grow"><div class="t">下載全部紀錄</div><div class="s">Excel 可開的 CSV，每晚存一份當備份</div></div><span class="mute">›</span></button>
+      <button class="item" onClick=${() => ctx.act.exportAll('json')}><div class="ico c-stay"><${Ico} n="cloud" /></div><div class="grow"><div class="t">下載完整備份</div><div class="s">含修改紀錄的原始檔，出問題時給柯騰還原用</div></div><span class="mute">›</span></button>
       <button class="item" onClick=${() => ctx.open({ k: 'transfer' })}><div class="ico c-tr"><${Ico} n="tr" /></div><div class="grow"><div class="t">登記還款／私下借錢</div><div class="s">有人先還錢了，記一下</div></div><span class="mute">›</span></button>
     </div></div>
     <div class="credit"><img src="assets/ktw-badgemark-slate.png" alt="KTeystoneWorks" /><div class="wm">KTeystoneWorks</div>出品・設計　柯騰<br />匯率鎖定 ¥100 = NT$${(RATE * 100).toFixed(2)}（${CONFIG.rateDate}）<br />${ctx.store.cloud ? (ctx.store.status === 'online' ? '☁︎ 已連線，全員同步中' : '☁︎ 連線中斷，恢復後自動同步') : '單機試用模式'}</div>
@@ -1012,7 +1030,7 @@ function App() {
   const keeper = useMemo(() => { const f = all.filter(e => e.type === 'fundIn' && !e.deleted).sort((a, b) => b.at - a.at)[0]; return f ? f.collector : ''; }, [all]);
   const S = useMemo(() => summarize(all, P, RATE), [all]);
   const unread = useMemo(() => Object.values(store.logs || {}).some(l => l.by !== me && !seen.has(l.id)), [store.logs, seen, me]);
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2200); return () => clearTimeout(t); }, [toast]);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.undo ? 6000 : 1800); return () => clearTimeout(t); }, [toast]);
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
 
   const log = (text, eid) => { const id = newId(); return { ['logs/' + id]: { id, at: Date.now(), by: me, text, ...(eid ? { eid } : {}) } }; };
@@ -1043,11 +1061,37 @@ function App() {
       if (e.type === 'todo' || e.type === 'draft' || e.type === 'tax') return;
       if (e.type !== 'transfer' || !e.settle) setToast({ text: prev ? '改好了' : e.treat ? '請客記下來了，帥！' : '記下來了', img: e.treat ? STK.heart : STK.yay });
     },
+    copySummary() {
+      const d = today(), g = all.filter(e => !e.deleted && isGroup(e)), td = g.filter(e => e.date === d && e.type === 'expense');
+      const tot = td.reduce((a, e) => a + toCents(e.amount, e.currency, RATE), 0);
+      const wait = P.map(p => [p.name, g.filter(e => needAck(e, p.id)).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
+      const dsp = g.filter(e => Object.values(e.disputes).some(x => x.status === 'open')).length, drafts = all.filter(e => e.type === 'draft' && !e.deleted).length, due = Object.values(S.fundDue).reduce((a, b) => a + b, 0);
+      const lines = [`【${CONFIG.appName}】${dayLabel(d).md} 今日摘要`, td.length ? `今天記了 ${td.length} 筆，全團共花 ${money(tot, 'JPY')}` : '今天還沒有人記帳',
+        wait.length ? `還沒確認的帳：${wait.map(([n, c]) => `${n} ${c} 筆`).join('、')}` : '所有的帳大家都確認了 👏', dsp ? `有異議還沒處理：${dsp} 筆` : '', drafts ? `還沒分的收據：${drafts} 張` : '',
+        S.fundIn > 0 ? `公費池還有 ${money(S.fundIn - S.fundOut, 'JPY')}${due >= 100 ? `（待發款 ${money(due, 'JPY')}）` : ''}` : '', `打開確認 → ${location.origin + location.pathname}`].filter(Boolean).join('\n');
+      const done = () => setToast({ text: '摘要複製好了，貼到 LINE 群組', img: STK.read });
+      const fb = () => { try { const ta = document.createElement('textarea'); ta.value = lines; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done(); } catch { setToast({ text: '複製失敗，請再試一次', img: STK.gasp }); } };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(lines).then(done, fb); else fb();
+    },
+    exportAll(kind) {
+      const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"', nm = ids => ids.map(nameOf).join('、');
+      const TYPE = { expense: '分帳', fundIn: '收公費', transfer: '還款／轉帳', personal: '個人花費', draft: '待分收據', todo: '代辦', tax: '退稅收據' };
+      let body, name, mime;
+      if (kind === 'json') { body = JSON.stringify({ exportedAt: new Date().toISOString(), by: nameOf(me), entries: store.entries, logs: store.logs, meta: store.meta }, null, 1); name = 'json'; mime = 'application/json'; }
+      else { const rows = [['日期', '類型', '品名', '金額', '幣別', '誰付／誰墊', '有份的人', '每人分攤（日圓）', '記錄人', '備註', '狀態']];
+        for (const e of all.filter(x => TYPE[x.type] && (isGroup(x) || x.owner === me || x.by === me)).sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.at - b.at)) { const fx = isGroup(e) ? effects(e, RATE) : null;
+          rows.push([e.date || '', TYPE[e.type] + (e.fund ? '（公費）' : e.treat ? '（請客）' : ''), e.type === 'transfer' ? `${nameOf(e.from)} → ${nameOf(e.to)}` : e.title || e.shop || e.text || e.note || '', e.type === 'fundIn' ? fx.total / 100 : e.amount || '', e.currency || '',
+            e.type === 'expense' ? nm(payersOf(e)) : e.type === 'fundIn' ? `${nameOf(e.collector)} 保管` : nameOf(e.payer || e.owner || e.from || ''), fx && e.type !== 'transfer' ? nm(Object.keys(fx.sharesC)) : '', fx && e.type === 'expense' ? Object.entries(fx.sharesC).map(([k, v]) => `${nameOf(k)} ${v / 100}`).join('、') : '', nameOf(e.by), e.note || '', e.deleted ? '已刪除' : '']); }
+        body = '﻿' + rows.map(r => r.map(q).join(',')).join('\r\n'); name = 'csv'; mime = 'text/csv'; }
+      try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([body], { type: mime + ';charset=utf-8' })); a.download = `還錢帳本-${today()}.${name}`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); setToast({ text: '備份下載了', img: STK.yay }); }
+      catch { setToast({ text: '這個瀏覽器不能下載，請用 Safari 或 Chrome 開', img: STK.gasp }); }
+    },
     taxCheck(k, on, exists) { const id = 'tfc-' + me; store.write(exists ? { [`entries/${id}/done/${k}`]: on ? true : null } : { ['entries/' + id]: { id, type: 'tfc', owner: me, by: me, at: Date.now(), done: { [k]: true } } }); },
     doneDraft(id) { store.write({ [`entries/${id}/deleted`]: true }); },
     toggleTodo(t) { store.write({ [`entries/${t.id}/done`]: t.done ? null : Date.now() }); },
     clearTodos(list) { const u = {}; for (const t of list) u[`entries/${t.id}/deleted`] = true; store.write(u); },
-    removeEntry(e) { if (e.type === 'todo' || e.type === 'tax') { store.write({ [`entries/${e.id}/deleted`]: true }); return; } store.write({ [`entries/${e.id}/deleted`]: true, [`entries/${e.id}/upd`]: Date.now(), ...(!isGroup(e) ? {} : log(`刪除了${label(e)}`, e.id)) }); setToast({ text: '已刪除', img: STK.hide }); },
+    removeEntry(e) { if (e.type === 'todo' || e.type === 'tax') { store.write({ [`entries/${e.id}/deleted`]: true }); return; } store.write({ [`entries/${e.id}/deleted`]: true, [`entries/${e.id}/upd`]: Date.now(), ...(!isGroup(e) ? {} : log(`刪除了${label(e)}`, e.id)) });
+      setToast({ text: '已刪除', img: STK.hide, undo: () => { store.write({ [`entries/${e.id}/deleted`]: null, [`entries/${e.id}/upd`]: Date.now(), ...(!isGroup(e) ? {} : log(`復原了${label(e)}`, e.id)) }); setToast({ text: '救回來了', img: STK.yay }); } }); },
     dispute(e, text) { const did = newId(); store.write({ [`entries/${e.id}/disputes/${did}`]: { by: me, at: Date.now(), text, status: 'open' }, ...log(`對${label(e)}有異議：${text}`, e.id) }); setToast({ text: `已送出，${nameOf(e.by)} 打開就會看到`, img: STK.shock }); },
     resolve(e, did, status, reply) { store.write({ [`entries/${e.id}/disputes/${did}/status`]: status, [`entries/${e.id}/disputes/${did}/reply`]: (reply || '').trim() || null, [`entries/${e.id}/disputes/${did}/doneAt`]: Date.now(),
       ...log(`${status === 'accepted' ? '接受了' : '決定維持原樣，回覆'} ${nameOf(e.disputes[did].by)} 對${label(e)}的異議${reply ? '：' + reply.trim() : ''}`, e.id) }); },
@@ -1097,6 +1141,14 @@ function App() {
       <div class="two">${dlg.onOk && html`<button class="btn ghost sm2" style="width:100%" onClick=${() => setDlg(null)}>取消</button>`}<button class="btn sm2" style=${'width:100%' + (dlg.onOk ? '' : ';grid-column:1/-1')} onClick=${() => { const f = dlg.onOk; setDlg(null); f && f(); }}>${dlg.ok || '好'}</button></div></div></div>`}
     ${menu && html`<div class="veil" style="z-index:60" onClick=${() => setMenu(false)}><div class="sheet" onClick=${e => e.stopPropagation()}><div class="sheet-h"><button onClick=${() => setMenu(false)}>關閉</button><h2>要記什麼？</h2><button aria-hidden="true"></button></div>
       <div class="sheet-b"><div class="list">${[['draft', 'camera', 'c-other', '先拍起來，晚上再分', '拍下收據先收著'], ['add', 'food', 'c-food', '記一筆分帳', '剛結帳、幫人先付'], ['fundOut', 'fund', 'c-fund', '公費請款', '門票、計程車、一起煮飯'], ['transfer', 'tr', 'c-tr', '還錢・收錢', '私下把錢給了誰'], ['personal', 'shop', 'c-shop', '個人花費', '自己的，不用分'], ['tax', 'coin', 'c-fund', '退稅收據', '免稅收據拍照備份']].map(([k, ic, c, t, d]) => html`<button class="item" key=${k} onClick=${() => { setMenu(false); setSheet({ k }); }}><div class=${'ico ' + c}><${Ico} n=${ic} /></div><div class="grow"><div class="t">${t}</div><div class="s">${d}</div></div><span class="chev">›</span></button>`)}</div></div></div></div>`}
-    ${toast && html`<div class="toast" role="status">${toast.img && html`<img src=${toast.img} alt="" />`}${toast.text}</div>`}`;
+    ${toast && html`<div class=${'toast' + (toast.undo ? ' act' : '')} role="status">${toast.img && html`<img src=${toast.img} alt="" />`}${toast.text}${toast.undo && html`<button onClick=${toast.undo}>復原</button>`}</div>`}`;
 }
 render(html`<${App} />`, document.getElementById('app'));
+
+// 離線快取：註冊 service worker，並把這一版用到的檔案和貼圖先存起來
+if ('serviceWorker' in navigator && location.protocol !== 'file:') window.addEventListener('load', () => {
+  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(reg => {
+    const urls = [...new Set([...performance.getEntriesByType('resource').map(r => r.name).filter(u => u.startsWith(location.origin) && !u.endsWith('sw.js')), ...Object.values(STK).map(u => new URL(u, location.href).href)])];
+    setTimeout(() => reg.active && reg.active.postMessage({ urls, v: new URL(import.meta.url).searchParams.get('v') }), 1500);
+  }).catch(() => {});
+});
