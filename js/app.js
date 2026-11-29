@@ -1,9 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=3';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=3';
-import { createStore, newId } from './store.js?v=3';
-import { avatarSVG } from './avatars.js?v=3';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payerOf } from './calc.js?v=3';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=8';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=8';
+import { createStore, newId } from './store.js?v=8';
+import { avatarSVG } from './avatars.js?v=8';
+import { iconSVG } from './icons.js?v=8';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=8';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -11,31 +12,57 @@ const nameOf = id => (id === 'fund' ? '公費' : PM[id] ? PM[id].name : '？');
 const sym = c => (c === 'JPY' ? '¥' : 'NT$');
 const fmt = n => Math.round(n).toLocaleString('en-US');
 const orig = (amt, cur) => sym(cur) + fmt(amt);
-const conv = (cents, cur) => (cur === 'JPY' ? cents / 100 / RATE : cents / 100);
+const conv = (cents, cur) => (cur === 'JPY' ? cents / 100 : (cents / 100) * RATE);
 const money = (cents, cur) => (cents < 0 ? '−' : '') + sym(cur) + fmt(Math.abs(conv(cents, cur)));
 const other = c => (c === 'JPY' ? 'TWD' : 'JPY');
+let BACK = null; // 記一筆填到一半時，返回鍵先問要不要放棄
+let CUR = 'JPY'; // 目前畫面顯示的幣別（右上角切換）
+const disp = (amt, from) => money(toCents(amt, from, RATE), CUR);
+const dispAlt = (amt, from) => money(toCents(amt, from, RATE), other(CUR));
 const pad = n => String(n).padStart(2, '0');
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const dayLabel = iso => { const [y, m, d] = (iso || today()).split('-').map(Number); return { md: `${m}/${d}`, w: '週' + '日一二三四五六'[new Date(y, m - 1, d).getDay()] }; };
 const clock = ts => { const d = new Date(ts); return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const num = v => Number(String(v == null ? '' : v).replace(/[^\d]/g, '')) || 0;
+// 金額輸入：全形轉半形、小數點以下捨去、最多 9 位
+const digits = v => String(v).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 65248)).replace(/[.．。].*$/, '').replace(/[^\d]/g, '').replace(/^0+(?=\d)/, '').slice(0, 9);
 const ordered = (ids, first) => { const s = new Set(ids); const out = IDS.filter(id => s.has(id)); return first && s.has(first) ? [first, ...out.filter(x => x !== first)] : out; };
 const sumv = o => Object.values(o || {}).reduce((a, b) => a + (Number(b) || 0), 0);
 const lsGet = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 const entryAmount = e => (e.type === 'fundIn' ? sumv(e.shares) : e.amount);
-const involved = e => new Set([e.payer, e.handler, e.collector, e.from, e.to, e.by, ...Object.keys(e.shares || {}), ...(e.people || [])].filter(Boolean));
+const METHOD = { cash: '現金', card: '刷卡', epay: '電子支付' };
+// 需要「我」按確認的人：有份的、掏錢的、經手的、收款的（記錄人自己不用）
+const involved = e => new Set([...payersOf(e), e.handler, e.collector, e.from, e.to, ...Object.keys(e.shares || {}), ...(e.people || [])].filter(Boolean));
 const openDisputes = e => Object.values(e.disputes || {}).filter(d => d.status === 'open');
+// 確認是綁在「這一版」上的：帳被修改（upd 變了）之後，舊的確認自動失效
+const acked = (e, id) => !!e.acks[id] && e.acks[id] === e.upd;
+const isGroup = e => e.type === 'expense' || e.type === 'fundIn' || e.type === 'transfer';
+const needAck = (e, me) => !e.deleted && isGroup(e) && e.by !== me && involved(e).has(me) && !acked(e, me) && !Object.values(e.disputes).some(d => d.by === me && d.status === 'open');
 
 function meta(e) {
   const n = (e.people && e.people.length) || Object.keys(e.shares || {}).length;
-  if (e.type === 'fundIn') return { icon: '👛', cls: 'fund', title: e.title || '收公費', sub: `${nameOf(e.collector)} 保管 · ${n} 人繳` };
-  if (e.type === 'transfer') return { icon: '🤝', cls: 'tr', title: e.title || '轉帳', sub: `${nameOf(e.from)} → ${nameOf(e.to)}` };
-  if (e.type === 'personal') return { icon: e.icon || (CAT[e.cat] || CAT.other).icon, cls: '', title: e.title, sub: (CAT[e.cat] || CAT.other).name };
-  const icon = e.icon || (CAT[e.cat] || CAT.other).icon;
-  if (e.treat) return { icon, cls: 'treat', title: e.title, sub: `🎁 ${nameOf(e.payer)} 請客 · ${n} 人` };
-  if (e.fund) return { icon, cls: 'fund', title: e.title, sub: `公費支出 · ${n} 人分` };
-  return { icon, cls: '', title: e.title, sub: `${nameOf(e.payer)} 先付 · ${n} 人分` };
+  const cat = CAT[e.cat] ? e.cat : 'other';
+  if (e.type === 'fundIn') { const k = Object.keys(e.shares).length, x = e.expect.length || k; return { ic: 'fund', cls: 'c-fund', title: e.title || '收公費', sub: `${nameOf(e.collector)} 保管 · 已繳 ${k}/${x} 人` }; }
+  if (e.type === 'transfer') return { ic: 'tr', cls: 'c-tr', title: e.title || '轉帳', sub: `${nameOf(e.from)} 給 ${nameOf(e.to)}` };
+  if (e.type === 'personal') return { ic: cat, cls: 'c-' + cat, title: e.title, sub: CAT[cat].name };
+  const how = METHOD[e.method] || '';
+  if (e.treat) return { ic: 'treat', cls: 'c-treat', title: e.title, sub: `${nameOf(e.payer)} 請客 · ${n} 人` };
+  if (e.fund) { const cl = Object.keys(claimsOf(e)), due = cl.filter(id => !e.reimb[id]); return { ic: cat, cls: 'c-fund', fund: true, title: e.title, sub: `公費 · ${cl.length <= 2 ? cl.map(nameOf).join('、') : cl.length + ' 人'} 先墊 · ${due.length ? '待發款' : '已發款'}` }; }
+  const pm = payMap(e), ps = payersOf(e);
+  if (ps.length > 1) {
+    const cnt = {}; for (const id in pm) if (pm[id] !== id) cnt[pm[id]] = (cnt[pm[id]] || 0) + 1;
+    const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
+    return { ic: cat, cls: 'c-' + cat, title: e.title, sub: top ? `${nameOf(top[0])} 幫 ${top[1]} 人先出 · 共 ${n} 人` : `各付各的 · ${n} 人` };
+  }
+  return { ic: cat, cls: 'c-' + cat, title: e.title, sub: `${nameOf(ps[0] || e.payer)} ${how}先付 · ${n} 人分` };
+}
+// 這筆帳「誰要給誰」，依收款人分組：[[收款人, [[付款人, 金額(原幣)]...]]]
+function owesOf(e) {
+  const pm = payMap(e); if (!pm || e.treat) return [];
+  const g = {};
+  for (const id of ordered(Object.keys(pm))) if (pm[id] !== id) (g[pm[id]] = g[pm[id]] || []).push([id, e.shares[id]]);
+  return ordered(Object.keys(g)).map(k => [k, g[k]]);
 }
 
 // ───────── 圖示 ─────────
@@ -57,13 +84,14 @@ const ARCH = (() => {
   return `<svg viewBox="0 0 220 116" xmlns="http://www.w3.org/2000/svg">${s}</svg>`.replace(/(\d)\.(\d)00\b/g, '$1.$2');
 })();
 
+const Ico = ({ n }) => html`<span class="ic" dangerouslySetInnerHTML=${{ __html: iconSVG(n) }}></span>`;
 const Av = ({ id, size }) => html`<span class="av" style=${size ? `width:${size}px;height:${size}px` : ''} dangerouslySetInnerHTML=${{ __html: avatarSVG(id) }}></span>`;
 const Who = ({ id }) => html`<span class="who"><${Av} id=${id} /><span>${nameOf(id)}</span></span>`;
 const Avs = ({ ids, max = 6 }) => html`<span class="avs">${ids.slice(0, max).map(id => html`<${Av} id=${id} size=${24} key=${id} />`)}${ids.length > max && html`<span class="more">+${ids.length - max}</span>`}</span>`;
 
-function Sheet({ title, onClose, children, footer, full, left = '關閉', right }) {
+function Sheet({ title, onClose, children, footer, full, left = '關閉', right, modal }) {
   useEffect(() => { const o = document.body.style.overflow; document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = o; }; }, []);
-  return html`<div class="veil" onClick=${e => e.target === e.currentTarget && onClose()}>
+  return html`<div class="veil" onClick=${e => !modal && e.target === e.currentTarget && onClose()}>
     <div class=${'sheet' + (full ? ' full' : '')} role="dialog" aria-label=${title}>
       <div class="sheet-h"><button onClick=${onClose}>${left}</button><h2>${title}</h2>${right || html`<button aria-hidden="true"></button>`}</div>
       <div class="sheet-b">${children}</div>
@@ -71,49 +99,58 @@ function Sheet({ title, onClose, children, footer, full, left = '關閉', right 
     </div></div>`;
 }
 
-function PeoplePicker({ sel, onToggle, amounts }) {
-  const s = new Set(sel);
-  return html`<div class="pgrid">${P.map(p => html`<button type="button" key=${p.id} class=${'pp' + (s.has(p.id) ? ' on' : '')} onClick=${() => onToggle(p.id)} aria-pressed=${s.has(p.id)}>
+function PeoplePicker({ sel, onToggle, amounts, first }) {
+  const s = new Set(sel), f = new Set(first || []);
+  const list = first ? [...P.filter(p => f.has(p.id)), ...P.filter(p => !f.has(p.id))] : P;
+  return html`<div class="pgrid">${list.map(p => html`<button type="button" key=${p.id} class=${'pp' + (s.has(p.id) ? ' on' : '')} onClick=${() => onToggle(p.id)} aria-pressed=${s.has(p.id)}>
     <${Av} id=${p.id} />${s.has(p.id) && html`<i class="ck">✓</i>`}<span class="ell">${p.name}</span>${amounts && s.has(p.id) && amounts[p.id] != null && html`<em>${amounts[p.id]}</em>`}</button>`)}</div>`;
 }
-const PersonRow = ({ value, onPick, withFund }) => html`<div class="hscroll">
+function PersonRow({ value, onPick, withFund, first }) {
+  const ref = useRef(null);
+  useEffect(() => { if (ref.current) ref.current.scrollLeft = 0; }, [value]); // 選到的人會排到最前面，捲回開頭才看得到
+  return html`<div class="hscroll" ref=${ref}>
   ${withFund && html`<button type="button" class=${'prow' + (value === 'fund' ? ' on' : '')} onClick=${() => onPick('fund')}><${Av} id="fund" /><span>公費</span></button>`}
-  ${P.map(p => html`<button type="button" key=${p.id} class=${'prow' + (value === p.id ? ' on' : '')} onClick=${() => onPick(p.id)}><${Av} id=${p.id} /><span>${p.name}</span></button>`)}</div>`;
-const CurSeg = ({ value, onChange }) => html`<div class="pill">${['JPY', 'TWD'].map(c => html`<button type="button" class=${value === c ? 'on' : ''} onClick=${() => onChange(c)}>${c === 'JPY' ? '¥ 日幣' : 'NT$ 台幣'}</button>`)}</div>`;
-const AmountBox = ({ cur, setCur, value, onInput, readOnly, autoFocus }) => html`<div>
-  <div class="amtbox"><${CurSeg} value=${cur} onChange=${setCur} />
-    ${readOnly ? html`<div class="ro">${fmt(num(value))}</div>` : html`<input inputmode="numeric" placeholder="0" value=${value} autofocus=${autoFocus} onInput=${e => onInput(e.target.value.replace(/[^\d]/g, '').replace(/^0+(?=\d)/, ''))} />`}</div>
-  <div class="conv">${num(value) ? `≈ ${money(toCents(num(value), cur, RATE), other(cur))}` : `¥100 ≈ NT$${(RATE * 100).toFixed(2)}`}　匯率鎖定 ${CONFIG.rateDate}</div></div>`;
-const CatCards = ({ value, onPick }) => html`<div class="catcards">${CATS.map(c => html`<button type="button" key=${c.id} class=${'catc' + (value === c.id ? ' on' : '')} onClick=${() => onPick(c.id)}><i>${c.icon}</i>${c.name}</button>`)}</div>`;
+  ${[...P.filter(p => p.id === value), ...P.filter(p => p.id !== value && (first || []).includes(p.id)), ...P.filter(p => p.id !== value && !(first || []).includes(p.id))].map(p => html`<button type="button" key=${p.id} class=${'prow' + (value === p.id ? ' on' : '')} onClick=${() => onPick(p.id)}><${Av} id=${p.id} /><span>${p.name}</span></button>`)}</div>`;
+}
+const CurSeg = ({ value, onChange }) => html`<button type="button" class="curbtn" onClick=${() => onChange(other(value))} aria-label="切換輸入幣別">${value === 'JPY' ? '改用台幣輸入' : '改回日幣輸入'}</button>`;
+const AmountBox = ({ cur, setCur, value, onInput, readOnly }) => html`<div>
+  <div class=${'amtbox' + (cur === 'TWD' ? ' twd' : '')}><span class="cursym">${cur === 'JPY' ? '¥' : 'NT$'}</span>
+    ${readOnly ? html`<div class="ro">${fmt(num(value))}</div>` : html`<input inputmode="numeric" pattern="[0-9]*" maxlength="9" placeholder="0" value=${value} onInput=${e => onInput(digits(e.target.value))} />`}</div>
+  <div class="conv"><span>${cur === 'JPY' ? (num(value) ? `≈ ${money(toCents(num(value), cur, RATE), 'TWD')}` : `日幣　¥100 ≈ NT$${(RATE * 100).toFixed(2)}`) : `台幣輸入，會換成 ${money(toCents(num(value), cur, RATE), 'JPY')} 記帳`}</span><${CurSeg} value=${cur} onChange=${setCur} /></div></div>`;
+const CatCards = ({ value, onPick }) => html`<div class="catcards">${CATS.map(c => html`<button type="button" key=${c.id} class=${'catc c-' + c.id + (value === c.id ? ' on' : '')} onClick=${() => onPick(c.id)}><i><${Ico} n=${c.id} /></i>${c.name}</button>`)}</div>`;
 
-// ───────── 記一筆（新增／編輯支出）─────────
+// ───────── 記一筆（三步驟：買了什麼 → 誰有份 → 誰付錢）─────────
 function AddSheet({ ctx, edit, preset, onClose }) {
   const { me, all } = ctx;
   const last = useMemo(() => all.filter(e => e.type === 'expense' && !e.deleted && e.by === me && !e.fund).sort((a, b) => b.at - a.at)[0], []);
+  const [step, setStep] = useState(0);
+  const keeper = (() => { const k = Object.entries(ctx.S.fundHeld).sort((a, b) => b[1] - a[1])[0]; return k && k[1] > 0 ? k[0] : me; })();
   const [d, setD] = useState(() => edit ? {
     title: edit.title || '', cat: edit.cat || 'food', icon: edit.icon || '', currency: edit.currency, amount: String(edit.amount || ''),
-    payer: edit.fund ? 'fund' : edit.payer, handler: edit.handler || me, people: edit.people.length ? edit.people : Object.keys(edit.shares),
+    payMode: edit.fund ? 'fund' : Object.keys(edit.paidFor).length ? 'multi' : 'one', payer: edit.payer || me, handler: edit.handler || me,
+    payers: Object.keys(edit.paidFor).length ? ordered(Object.values(edit.paidFor)) : [], paidFor: { ...edit.paidFor }, method: edit.method || '',
+    people: edit.people.length ? edit.people : Object.keys(edit.shares),
     mode: edit.mode || 'equal', items: edit.items.length ? edit.items.map(it => ({ ...it, price: String(it.price) })) : [{ name: '', price: '', who: [] }],
-    tax: edit.tax || 0, custom: edit.mode === 'custom' ? Object.fromEntries(Object.entries(edit.shares).map(([k, v]) => [k, String(v)])) : {},
-    treat: !!edit.treat, date: edit.date || today(), note: edit.note || '', catTouched: true,
+    tax: edit.tax || 0, custom: edit.mode === 'custom' ? Object.fromEntries(Object.entries(edit.treat && edit.split ? edit.split : edit.treat ? {} : edit.shares).map(([k, v]) => [k, String(v)])) : {},
+    treat: !!edit.treat, date: edit.date || today(), note: edit.note || '', catTouched: true, amtTouched: true,
   } : {
-    title: '', cat: 'food', icon: '', currency: 'JPY', amount: '', payer: preset && preset.fund ? 'fund' : me, handler: me,
-    people: preset && preset.fund ? IDS.slice() : [], mode: 'equal', items: [{ name: '', price: '', who: [] }], tax: 0, custom: {}, treat: false,
-    date: today(), note: '', catTouched: false,
+    title: '', cat: 'food', icon: '', currency: 'JPY', amount: '', payMode: preset && preset.fund ? 'fund' : 'one', payer: me, handler: keeper,
+    payers: [], paidFor: {}, method: '', people: preset && preset.fund ? IDS.slice() : [], mode: 'equal', items: [{ name: '', price: '', who: [] }], tax: 0, custom: {}, treat: false,
+    date: today(), note: '', catTouched: false, amtTouched: false,
   });
   const set = patch => setD(o => ({ ...o, ...(typeof patch === 'function' ? patch(o) : patch) }));
   const [openItem, setOpenItem] = useState(-1);
-  const isFund = d.payer === 'fund', payerId = isFund ? d.handler : d.payer;
+  const isFund = d.payMode === 'fund', isMulti = d.payMode === 'multi', treat = d.treat && d.payMode === 'one';
+  const firstId = isFund ? d.handler : isMulti ? d.payers[0] : d.payer;
 
-  // 智慧輸入列：「拉麵 1200 @陳昱」→ 品名、金額、參與者
+  // 智慧輸入：「一蘭拉麵 4980 @陳昱」→ 品名、金額、有份的人
   const atQ = (d.title.match(/[@＠]([^\s@＠]*)$/) || [])[1];
   const sgst = atQ != null ? P.filter(p => p.name.includes(atQ) && !d.people.includes(p.id)).slice(0, 8) : [];
-  const cleanTitle = t => t.replace(/[@＠][^\s@＠]*/g, ' ').replace(/(^|\s)\d[\d,]*\s*$/, '').replace(/\s+/g, ' ').trim();
-  const barNum = t => (t.replace(/[@＠][^\s@＠]*/g, ' ').match(/(?:^|\s)(\d[\d,]*)\s*$/) || [])[1];
+  const barNum = t => (t.replace(/[@＠][^\s@＠]*/g, ' ').match(/\s(\d{3,9})\s*$/) || [])[1];
+  const cleanTitle = t => { let x = t.replace(/[@＠][^\s@＠]*/g, ' '); if (d.barAmt && barNum(x) === d.barAmt) x = x.replace(/\s\d{3,9}\s*$/, ''); return x.replace(/\s+/g, ' ').trim(); };
   const onTitle = v => set(o => {
-    const patch = { title: v };
-    const m = barNum(v);
-    if (m && o.mode !== 'items') patch.amount = String(num(m));
+    const patch = { title: v }, m = barNum(v);
+    if (o.mode !== 'items' && !o.amtTouched) { if (m) { patch.amount = digits(m); patch.barAmt = m; } else if (o.barAmt) { patch.amount = ''; patch.barAmt = ''; } }
     if (!o.catTouched) for (const c of CATS) { const hit = c.presets.find(([, n]) => v.includes(n)); if (hit) { patch.cat = c.id; patch.icon = hit[0]; break; } }
     return patch;
   });
@@ -122,142 +159,243 @@ function AddSheet({ ctx, edit, preset, onClose }) {
   const setItem = (i, patch) => set(o => ({ items: o.items.map((it, k) => (k === i ? { ...it, ...patch } : it)) }));
 
   const r = useMemo(() => {
-    let amount = 0, shares = {}, people = [], err = '';
+    let amount = 0, shares = {}, people = [], e1 = '', e2 = '', e3 = '', pm = null;
     if (d.mode === 'items') {
       const its = d.items.filter(it => num(it.price) > 0).map(it => ({ ...it, price: num(it.price) }));
-      const s = splitItems(its, d.tax, ordered(IDS, payerId));
-      amount = s.total; shares = s.shares; people = ordered(Object.keys(shares), payerId);
-      if (!its.length) err = '先加一道菜和價錢'; else if (s.unassigned) err = '還有品項沒選「誰吃的」';
+      const s = splitItems(its, d.tax, ordered(IDS, firstId));
+      amount = s.total; shares = s.shares; people = ordered(Object.keys(shares), firstId);
+      if (!its.length) e2 = '先加一項，填上價錢'; else if (s.unassigned) e2 = '還有品項沒選「這是誰的」';
     } else {
-      amount = num(d.amount); people = ordered(d.people, payerId);
-      if (!amount) err = '輸入金額就可以了';
-      else if (!people.length) err = d.treat ? '點一下請了誰' : '點一下這筆要分給誰';
-      else if (d.mode === 'custom' && !d.treat) {
+      amount = num(d.amount); people = ordered(d.people, firstId);
+      if (!amount) e1 = '先輸入總共多少錢';
+      if (!people.length) e2 = '點一下誰有份';
+      else if (d.mode !== 'custom' && amount < people.length) e2 = '金額比人數還少，沒辦法均分';
+      else if (d.mode === 'custom') {
         people.forEach(id => { if (num(d.custom[id]) > 0) shares[id] = num(d.custom[id]); });
         const diff = amount - sumv(shares);
-        if (diff) err = diff > 0 ? `還有 ${orig(diff, d.currency)} 沒分完` : `分超過了 ${orig(-diff, d.currency)}`;
+        if (diff) e2 = diff > 0 ? `還有 ${orig(diff, d.currency)} 沒分完` : `分超過了 ${orig(-diff, d.currency)}`;
+        else people = people.filter(id => shares[id] > 0);
       } else shares = splitEqual(amount, people);
     }
-    if (!err && d.treat && !isFund) shares = { [d.payer]: amount };
-    if (!err && !payerId) err = '選一下誰先付';
-    return { amount, shares, people, err };
+    const ids = Object.keys(shares);
+    if (isFund) { if (!d.handler) e3 = '選一下誰經手'; }
+    else if (isMulti) {
+      if (!d.payers.length) e3 = '點一下有誰掏錢';
+      else pm = Object.fromEntries(ids.map(id => [id, d.payers.includes(id) ? id : d.payers.includes(d.paidFor[id]) ? d.paidFor[id] : d.payers[0]]));
+    } else { if (!d.payer) e3 = '選一下誰先付'; else pm = Object.fromEntries(ids.map(id => [id, d.payer])); }
+    return { amount, shares, people, pm, errs: [e1, e1 || e2, e1 || e2 || e3] };
   }, [d]);
+  const err = r.errs[step];
+  const dup = !edit && r.amount > 0 && all.find(e => e.type === 'expense' && !e.deleted && e.date === d.date && Math.abs(toCents(e.amount, e.currency, RATE) - toCents(r.amount, d.currency, RATE)) < 100);
 
   const save = () => {
-    if (r.err) return;
+    if (r.errs[2]) return;
     const cat = CAT[d.cat] || CAT.other;
     const e = {
       id: edit ? edit.id : newId(), type: 'expense', at: edit ? edit.at : Date.now(), by: edit ? edit.by : me, upd: Date.now(),
       title: cleanTitle(d.title) || cat.name, cat: d.cat, icon: d.icon || cat.icon, currency: d.currency, amount: r.amount, date: d.date || today(), note: d.note.trim(),
-      mode: d.mode, people: r.people, shares: r.shares,
+      mode: d.mode, people: r.people, shares: treat ? { [d.payer]: r.amount } : r.shares,
     };
-    if (isFund) { e.fund = true; e.handler = d.handler; } else { e.payer = d.payer; if (d.treat) e.treat = true; }
+    if (d.method && !isFund) e.method = d.method;
+    if (isFund) { e.fund = true; e.handler = d.handler; }
+    else if (isMulti) { const ps = [...new Set(Object.values(r.pm))]; if (ps.length === 1) e.payer = ps[0]; else e.paidFor = r.pm; }
+    else { e.payer = d.payer; if (treat) { e.treat = true; e.split = r.shares; } }
     if (d.mode === 'items') { e.items = d.items.filter(it => num(it.price) > 0).map(it => ({ name: it.name.trim() || '品項', price: num(it.price), who: ordered(it.who) })); e.tax = d.tax; }
-    if (edit && edit.disputes && Object.keys(edit.disputes).length) e.disputes = edit.disputes;
     ctx.act.saveEntry(e, edit);
     onClose();
   };
-  const per = r.people.length && !r.err && d.mode === 'equal' && !d.treat ? r.shares[r.people[r.people.length - 1]] : 0;
-  const okHint = d.treat && !isFund ? `🎁 ${nameOf(d.payer)} 請 ${r.people.length} 人，共 ${orig(r.amount, d.currency)}`
-    : d.mode === 'equal' ? `${r.people.length} 人均分，每人約 ${orig(per, d.currency)}` : `共 ${orig(r.amount, d.currency)}，${r.people.length} 人分`;
+  const dirty = !edit && (d.title.trim() || num(d.amount) || d.items.some(it => it.name || it.price) || (d.people.length && !(preset && preset.fund)));
+  const quit = () => (dirty ? ctx.confirm({ text: '放棄這一筆嗎？\n剛剛填的內容不會留下來。', ok: '放棄', img: STK.gasp, onOk: onClose }) : onClose());
+  BACK = dirty ? () => { quit(); return true; } : null;
+  useEffect(() => () => { BACK = null; }, []);
+  const food = d.cat === 'food';
   const cat = CAT[d.cat] || CAT.other;
   const shareLbl = Object.fromEntries(Object.entries(r.shares).map(([k, v]) => [k, fmt(v)]));
+  const nonPayers = isMulti ? r.people.filter(id => !d.payers.includes(id)) : [];
+  // 預覽：記下來之後誰要給誰
+  const owes = (() => { if (!r.pm || treat || r.errs[2]) return []; const g = {}; for (const id of r.people) if (r.pm[id] !== id) (g[r.pm[id]] = g[r.pm[id]] || []).push(id); return ordered(Object.keys(g)).map(k => [k, g[k]]); })();
+  const selfPaid = r.pm && !treat ? r.people.filter(id => r.pm[id] === id && !owes.some(o => o[0] === id)) : [];
+  const STEPS = ['買了什麼', '誰有份', '誰付錢'];
+  const hints = [`${cleanTitle(d.title) || cat.name}　${d.mode === 'items' ? '金額下一步逐項加總' : orig(r.amount, d.currency)}`,
+    d.mode === 'equal' && r.people.length ? `${r.people.length} 人均分，每人約 ${orig(r.shares[r.people[r.people.length - 1]] || 0, d.currency)}` : `共 ${orig(r.amount, d.currency)}，${r.people.length} 人有份`,
+    treat ? `${nameOf(d.payer)} 請 ${r.people.length} 人` : isFund ? `從公費扣 ${orig(r.amount, d.currency)}` : owes.length ? `${owes.reduce((a, o) => a + o[1].length, 0)} 人要還錢給付款人${selfPaid.length ? `，${selfPaid.length} 人自己付` : ''}` : '各付各的，沒有人欠錢'];
 
-  return html`<${Sheet} title=${edit ? '修改這一筆' : isFund ? '公費支出' : '記一筆'} onClose=${onClose} full left="取消"
-    footer=${html`<div class=${'hint' + (r.err ? '' : ' ok')}>${r.err || okHint}</div><button class="btn" disabled=${!!r.err} onClick=${save}>${edit ? '儲存修改' : '記下來'}</button>`}>
-    <${CatCards} value=${d.cat} onPick=${id => set({ cat: id, catTouched: true, icon: '' })} />
-    <div class="hscroll" style="margin-top:10px">${cat.presets.map(([ic, n]) => html`<button type="button" key=${n} class=${'pre' + (cleanTitle(d.title) === n ? ' on' : '')} onClick=${() => set(o => ({ title: n + (o.title.match(/\s\d[\d,]*\s*$/) || [''])[0], icon: ic, catTouched: true }))}>${ic} ${n}</button>`)}</div>
+  return html`<${Sheet} title=${edit ? '修改這一筆' : isFund ? '公費支出' : '記一筆分帳'} modal onClose=${step > 0 ? () => setStep(step - 1) : quit} full left=${step > 0 ? '‹ 上一步' : '取消'}
+    right=${step > 0 && html`<button onClick=${quit}>取消</button>`}
+    footer=${html`${dup && step > 0 && html`<div class="hint">同一天已有同金額的「${dup.title}」（${nameOf(dup.by)} 記的），確定不是同一筆？</div>`}<div class=${'hint' + (err ? '' : ' ok')}>${err || hints[step]}</div>
+      <button class="btn" disabled=${!!err} onClick=${() => (step < 2 ? setStep(step + 1) : save())}>${step < 2 ? `下一步：${STEPS[step + 1]}` : edit ? '儲存修改' : '記下來'}</button>`}>
+    <div class="steps">${STEPS.map((s, i) => html`<button type="button" key=${s} class=${i === step ? 'on' : i < step ? 'done' : ''} disabled=${i > step && !!r.errs[i - 1]} onClick=${() => setStep(i)}><i>${i < step ? '✓' : i + 1}</i>${s}</button>`)}</div>
 
-    <div class="lbl">品名<small>可以直接打「拉麵 1200 @名字」</small></div>
-    <input class="fld" placeholder=${`例如：${cat.presets[0][1]}`} value=${d.title} onInput=${e => onTitle(e.target.value)} enterkeyhint="done" />
-    ${sgst.length > 0 && html`<div class="sgst">${sgst.map(p => html`<button type="button" key=${p.id} onClick=${() => pickAt(p.id)}><${Av} id=${p.id} />${p.name}</button>`)}</div>`}
+    ${step === 0 && html`
+      <${CatCards} value=${d.cat} onPick=${id => set({ cat: id, catTouched: true, icon: '' })} />
+      <div class="hscroll" style="margin-top:10px">${cat.presets.map(([ic, n]) => html`<button type="button" key=${n} class=${'pre' + (cleanTitle(d.title) === n ? ' on' : '')} onClick=${() => set(o => ({ title: n + (o.barAmt ? ' ' + o.barAmt : ''), catTouched: true }))}>${n}</button>`)}</div>
+      <div class="lbl">在哪裡、買了什麼<small>可直接打「一蘭拉麵 4980 @名字」</small></div>
+      <input class="fld" placeholder=${`例如：一蘭拉麵、${cat.presets[0][1]}`} value=${d.title} onInput=${e => onTitle(e.target.value)} enterkeyhint="done" />
+      ${sgst.length > 0 && html`<div class="sgst">${sgst.map(p => html`<button type="button" key=${p.id} onClick=${() => pickAt(p.id)}><${Av} id=${p.id} />${p.name}</button>`)}</div>`}
+      <div class="lbl">總共多少錢</div>
+      <div class="seg" style="margin-bottom:10px">${[['total', '直接輸入總額'], ['items', '逐項輸入（各算各的）']].map(([k, n]) => html`<button type="button" class=${(d.mode === 'items') === (k === 'items') ? 'on' : ''} onClick=${() => set(o => ({ mode: k === 'items' ? 'items' : o.mode === 'items' ? 'equal' : o.mode }))}>${n}</button>`)}</div>
+      ${d.mode === 'items' ? html`<div class="note">下一步逐項輸入「誰的、什麼東西、多少錢」，總額會自動加總。</div>`
+        : html`<${AmountBox} cur=${d.currency} setCur=${c => set({ currency: c })} value=${d.amount} onInput=${v => set({ amount: v, amtTouched: true, barAmt: '' })} />`}
+      ${d.mode === 'items' && html`<div class="row" style="margin-top:10px"><span class="sm ink2 grow">幣別</span><${CurSeg} value=${d.currency} onChange=${c => set({ currency: c })} /></div>`}
+      ${dup && html`<div class="note warn">同一天已經有一筆同金額的帳：「${dup.title}」${orig(dup.amount, dup.currency)}（${nameOf(dup.by)} 記的）。如果是同一筆就不用再記，按取消即可。</div>`}
+      <div class="two" style="margin-top:4px"><div><div class="lbl">日期</div><input class="fld" type="date" value=${d.date} onInput=${e => set({ date: e.target.value })} /></div>
+        <div><div class="lbl">備註</div><input class="fld" placeholder="可不填" value=${d.note} onInput=${e => set({ note: e.target.value })} /></div></div>`}
 
-    <div class="lbl">金額${d.mode === 'items' && html`<small>由下方點餐明細自動加總</small>`}</div>
-    <${AmountBox} cur=${d.currency} setCur=${c => set({ currency: c })} value=${d.mode === 'items' ? String(r.amount) : d.amount} onInput=${v => set({ amount: v })} readOnly=${d.mode === 'items'} />
+    ${step === 1 && d.mode !== 'items' && html`
+      <div class="lbl">這筆誰有份<span class="r"><button type="button" class="mini" onClick=${() => set({ people: IDS.slice() })}>全員</button>
+        ${last && html`<button type="button" class="mini" onClick=${() => set({ people: last.people.slice() })}>同上一筆</button>`}<button type="button" class="mini" onClick=${() => set({ people: [] })}>清空</button></span></div>
+      <div class="box"><${PeoplePicker} sel=${d.people} onToggle=${toggle} amounts=${d.mode === 'equal' && !r.errs[1] ? shareLbl : null} /></div>
+      <div class="lbl">怎麼分</div>
+      <div class="seg">${[['equal', '大家均分'], ['custom', '每人金額不同']].map(([k, n]) => html`<button type="button" class=${d.mode === k ? 'on' : ''} onClick=${() => set({ mode: k })}>${n}</button>`)}</div>
+      ${d.mode === 'custom' && d.people.length > 0 && html`<div class="box" style="margin-top:10px">
+        ${ordered(d.people, firstId).map(id => html`<div class="crow" key=${id}><${Av} id=${id} size=${32} /><span class="grow">${nameOf(id)}</span><span class="mute sm">${sym(d.currency)}</span>
+          <input inputmode="numeric" placeholder="0" value=${d.custom[id] || ''} onInput=${e => set(o => ({ custom: { ...o.custom, [id]: digits(e.target.value) } }))} /></div>`)}
+        <div class="sumline"><span>已分 ${orig(sumv(Object.fromEntries(d.people.map(id => [id, num(d.custom[id])]))), d.currency)} / ${orig(num(d.amount), d.currency)}</span>
+          <button type="button" class="mini" onClick=${() => set(o => { const fixed = o.people.filter(id => num(o.custom[id]) > 0), rest = ordered(o.people.filter(id => !(num(o.custom[id]) > 0)), firstId);
+            const left = num(o.amount) - fixed.reduce((a, id) => a + num(o.custom[id]), 0); if (left <= 0 || !rest.length) return {}; const sp = splitEqual(left, rest);
+            return { custom: { ...o.custom, ...Object.fromEntries(rest.map(id => [id, String(sp[id])])) } }; })}>剩下的平分</button></div></div>`}`}
 
-    <div class="lbl">誰先付</div>
-    <${PersonRow} value=${d.payer} withFund onPick=${id => set(o => ({ payer: id, treat: id === 'fund' ? false : o.treat, people: id === 'fund' && !o.people.length ? IDS.slice() : o.people }))} />
-    ${isFund && html`<div class="lbl">經手人<small>誰從公費袋拿錢出來付</small></div><${PersonRow} value=${d.handler} onPick=${id => set({ handler: id })} />`}
-
-    ${!isFund && html`<button type="button" class=${'treat' + (d.treat ? ' on' : '')} onClick=${() => set(o => ({ treat: !o.treat }))} aria-pressed=${d.treat}>
-      <img src=${STK.heart} alt="" /><div><b>${d.treat ? `${nameOf(d.payer)}：這餐我請！` : '這餐請大家'}</b><span>${d.treat ? '不會產生欠款，會記進請客榜' : '打開後不分帳，由付款人全包'}</span></div><i class="sw"></i></button>`}
-
-    <div class="lbl">${d.treat && !isFund ? '請了誰' : '怎麼分'}<span class="r">
-      ${d.mode !== 'items' && html`<button type="button" class="mini" onClick=${() => set({ people: IDS.slice() })}>全員</button>
-      ${last && html`<button type="button" class="mini" onClick=${() => set({ people: last.people.slice() })}>同上一筆</button>`}
-      <button type="button" class="mini" onClick=${() => set({ people: [] })}>清空</button>`}</span></div>
-    ${!(d.treat && !isFund) && html`<div class="seg" style="margin-bottom:10px">${[['equal', '均分'], ['items', '點餐明細'], ['custom', '自訂金額']].map(([k, n]) => html`<button type="button" class=${d.mode === k ? 'on' : ''} onClick=${() => set({ mode: k })}>${n}</button>`)}</div>`}
-
-    ${d.mode !== 'items' && html`<div class="box"><${PeoplePicker} sel=${d.people} onToggle=${toggle} amounts=${d.mode === 'equal' && !d.treat && !r.err ? shareLbl : null} /></div>`}
-
-    ${d.mode === 'custom' && !d.treat && d.people.length > 0 && html`<div class="box" style="margin-top:10px">
-      ${ordered(d.people, payerId).map(id => html`<div class="crow" key=${id}><${Av} id=${id} size=${32} /><span class="grow">${nameOf(id)}</span><span class="mute sm">${sym(d.currency)}</span>
-        <input inputmode="numeric" placeholder="0" value=${d.custom[id] || ''} onInput=${e => set(o => ({ custom: { ...o.custom, [id]: e.target.value.replace(/[^\d]/g, '') } }))} /></div>`)}
-      <div class="sumline"><span>已分 ${orig(sumv(Object.fromEntries(d.people.map(id => [id, num(d.custom[id])]))), d.currency)} / ${orig(num(d.amount), d.currency)}</span>
-        <button type="button" class="mini" onClick=${() => set(o => { const fixed = o.people.filter(id => num(o.custom[id]) > 0), rest = ordered(o.people.filter(id => !(num(o.custom[id]) > 0)), payerId);
-          const left = num(o.amount) - fixed.reduce((a, id) => a + num(o.custom[id]), 0); if (left <= 0 || !rest.length) return {}; const sp = splitEqual(left, rest);
-          return { custom: { ...o.custom, ...Object.fromEntries(rest.map(id => [id, String(sp[id])])) } }; })}>剩下的平分</button></div></div>`}
-
-    ${d.mode === 'items' && html`<div class="box">
+    ${step === 1 && d.mode === 'items' && html`
+      <div class="lbl">${food ? '誰點了什麼' : '誰買了什麼'}<small>多人一起的會自動平分</small></div>
+      <div class="box">
       ${d.items.map((it, i) => html`<div class="iitem" key=${i}>
-        <div class="irow"><input placeholder=${`第 ${i + 1} 道（例：豚骨拉麵）`} value=${it.name} onInput=${e => setItem(i, { name: e.target.value })} />
-          <input class="p" inputmode="numeric" placeholder="價錢" value=${it.price} onInput=${e => setItem(i, { price: e.target.value.replace(/[^\d]/g, '') })} />
+        <div class="irow"><input placeholder=${food ? `第 ${i + 1} 道（例：豚骨拉麵）` : `第 ${i + 1} 項（例：飲料）`} value=${it.name} onInput=${e => setItem(i, { name: e.target.value })} />
+          <input class="p" inputmode="numeric" placeholder="價錢" value=${it.price} onInput=${e => setItem(i, { price: digits(e.target.value) })} />
           <button type="button" class="x" aria-label="刪除品項" onClick=${() => { set(o => ({ items: o.items.length > 1 ? o.items.filter((_, k) => k !== i) : [{ name: '', price: '', who: [] }] })); setOpenItem(-1); }}>×</button></div>
         <button type="button" class=${'iwho' + (num(it.price) > 0 && !it.who.length ? ' warn' : '')} onClick=${() => setOpenItem(openItem === i ? -1 : i)}>
-          ${it.who.length ? html`<${Avs} ids=${ordered(it.who)} max=${7} /><span>${it.who.length === 1 ? nameOf(it.who[0]) : `${it.who.length} 人一起吃`}</span>` : html`<span>👆 點這裡選「誰吃的」</span>`}
+          ${it.who.length ? html`<${Avs} ids=${ordered(it.who)} max=${7} /><span>${it.who.length === 1 ? nameOf(it.who[0]) : `${it.who.length} 人一起分`}</span>` : html`<span>點這裡選「這是誰的」</span>`}
           <span style="margin-left:auto">${openItem === i ? '收合' : '選人'}</span></button>
-        ${openItem === i && html`<div style="padding:6px 0 2px"><div class="row" style="justify-content:flex-end;margin-bottom:4px"><button type="button" class="mini" onClick=${() => setItem(i, { who: IDS.slice() })}>全員共吃</button><button type="button" class="mini" onClick=${() => setItem(i, { who: [] })}>清空</button></div>
+        ${openItem === i && html`<div style="padding:6px 0 2px"><div class="row" style="justify-content:flex-end;margin-bottom:4px"><button type="button" class="mini" onClick=${() => setItem(i, { who: IDS.slice() })}>全員一起分</button><button type="button" class="mini" onClick=${() => setItem(i, { who: [] })}>清空</button></div>
           <${PeoplePicker} sel=${it.who} onToggle=${id => setItem(i, { who: it.who.includes(id) ? it.who.filter(x => x !== id) : [...it.who, id] })} /></div>`}
       </div>`)}
-      <button type="button" class="btn ghost sm2" style="width:100%;margin-top:12px" onClick=${() => { set(o => ({ items: [...o.items, { name: '', price: '', who: [] }] })); setOpenItem(d.items.length); }}>＋ 再加一道</button>
+      <button type="button" class="btn ghost sm2" style="width:100%;margin-top:12px" onClick=${() => { set(o => ({ items: [...o.items, { name: '', price: '', who: [] }] })); setOpenItem(d.items.length); }}>＋ 再加一項</button>
       <div class="sumline"><span>稅金</span><div class="pill">${[[0, '已含稅'], [8, '+8%'], [10, '+10%']].map(([v, n]) => html`<button type="button" class=${d.tax === v ? 'on' : ''} onClick=${() => set({ tax: v })}>${n}</button>`)}</div></div>
-      ${r.people.length > 0 && html`<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:6px">${r.people.map(id => html`<div class="srow" key=${id}><${Av} id=${id} /><span class="grow">${nameOf(id)}</span><b>${orig(r.shares[id], d.currency)}</b></div>`)}</div>`}
-    </div>`}
+      ${r.people.length > 0 && html`<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:6px">${d.tax > 0 && html`<div class="sumline" style="margin:0 0 4px"><span>小計 ${orig(d.items.reduce((a, it) => a + num(it.price), 0), d.currency)}＋稅 ${d.tax}%</span><span class="num">${orig(r.amount - d.items.reduce((a, it) => a + num(it.price), 0), d.currency)}</span></div>`}<div class="sumline" style="margin:0 0 4px"><b class="serif">合計</b><b class="num">${orig(r.amount, d.currency)}</b></div>${r.people.map(id => html`<div class="srow" key=${id}><${Av} id=${id} /><span class="grow">${nameOf(id)}</span><b>${orig(r.shares[id], d.currency)}</b></div>`)}</div>`}
+      </div>`}
 
-    <div class="two" style="margin-top:4px"><div><div class="lbl">日期</div><input class="fld" type="date" value=${d.date} onInput=${e => set({ date: e.target.value })} /></div>
-      <div><div class="lbl">備註</div><input class="fld" placeholder="可不填" value=${d.note} onInput=${e => set({ note: e.target.value })} /></div></div>
+    ${step === 2 && html`
+      <div class="lbl">結帳的時候，錢是怎麼付的？</div>
+      <div class="opts">${[['one', 'me', '一個人先付全部', '最常見：一個人刷卡或付現，其他人之後還他'], ['multi', 'tr', '分開付／有人幫別人出', '例：8 人吃飯，A 幫 3 個人先出，其他人各付各的'], ['fund', 'fund', '這是全員的花費，用公費', '門票、計程車、一起煮飯：改到「公費請款」，不用分帳']].filter(o => !(edit && o[0] === 'fund')).map(([k, ic, t, s]) => html`
+        <button type="button" key=${k} class=${'opt' + (d.payMode === k ? ' on' : '')} onClick=${() => (k === 'fund' ? ctx.open({ k: 'fundOut', preset: { title: cleanTitle(d.title), cat: d.cat, amount: r.amount, currency: d.currency, people: r.people, date: d.date } }) : set(o => ({ payMode: k, payers: k === 'multi' && !o.payers.length ? (r.people.includes(me) ? [me] : []) : o.payers })))}><i><${Ico} n=${ic} /></i><div><b>${t}</b><span>${s}</span></div><em></em></button>`)}</div>
+
+      ${d.payMode === 'one' && html`<div class="lbl">誰付的</div><${PersonRow} first=${[me, ...r.people]} value=${d.payer} onPick=${id => set({ payer: id })} />
+        <button type="button" class=${'treat' + (d.treat ? ' on' : '')} onClick=${() => set(o => ({ treat: !o.treat }))} aria-pressed=${d.treat}>
+          <img src=${STK.heart} alt="" /><div><b>${d.treat ? `${nameOf(d.payer)}：這餐我請！` : '這餐請大家'}</b><span>${d.treat ? '不會有人欠錢，會記進請客榜' : '打開後不分帳，由付款人全包'}</span></div><i class="sw"></i></button>`}
+
+      ${isMulti && html`<div class="lbl">有誰掏錢？<small>可以選好幾個</small></div>
+        <div class="box"><${PeoplePicker} first=${r.people} sel=${d.payers} onToggle=${id => set(o => ({ payers: o.payers.includes(id) ? o.payers.filter(x => x !== id) : ordered([...o.payers, id]) }))} /></div>
+        ${d.payers.length > 0 && nonPayers.length > 0 && html`<div class="lbl">這些人的份，是誰幫忙出的？</div>
+          <div class="box">${nonPayers.map(id => html`<div class="payrow" key=${id}><${Av} id=${id} size=${30} /><div class="grow"><div class="sm">${nameOf(id)}</div><div class="xs mute num">${orig(r.shares[id], d.currency)}</div></div>
+            <span class="xs mute">由</span><${Av} id=${r.pm ? r.pm[id] : ''} size=${26} />
+            <select class="psel" aria-label=${nameOf(id) + ' 的份由誰付'} value=${r.pm ? r.pm[id] : ''} onChange=${ev => set(o => ({ paidFor: { ...o.paidFor, [id]: ev.target.value } }))}>${d.payers.map(pid => html`<option key=${pid} value=${pid}>${nameOf(pid)} 幫付</option>`)}</select></div>`)}
+            <p class="xs mute" style="margin:6px 2px 0">沒列在這裡的人＝自己付自己的。</p></div>`}`}
+
+      ${isFund && html`<div class="lbl">誰經手<small>誰從公費袋拿錢出來付</small></div><${PersonRow} first=${[me]} value=${d.handler} onPick=${id => set({ handler: id })} />`}
+
+      ${!isFund && html`<div class="lbl">怎麼付的<small>可不選</small></div><div class="seg">${Object.entries(METHOD).map(([k, n]) => html`<button type="button" key=${k} class=${d.method === k ? 'on' : ''} onClick=${() => set(o => ({ method: o.method === k ? '' : k }))}>${n}</button>`)}</div>`}
+
+      ${!r.errs[2] && html`<div class="lbl">記下來之後</div><div class="result">
+        ${treat ? html`<p><b>${nameOf(d.payer)}</b> 請客 ${orig(r.amount, d.currency)}，沒有人需要給錢。</p>`
+          : isFund ? html`<p>從公費扣 <b>${orig(r.amount, d.currency)}</b>，${r.people.length} 人分攤，不會產生私人欠款。</p>`
+          : owes.length ? owes.map(([to, froms]) => html`<div class="owe" key=${to}><div class="row"><${Av} id=${to} size=${30} /><b>${nameOf(to)}</b><span class="sm ink2">付了 ${orig(r.people.filter(id => r.pm[id] === to).reduce((a, id) => a + r.shares[id], 0), d.currency)}，要收回：</span></div>
+              ${froms.map(id => html`<div class="oweline" key=${id}><${Av} id=${id} size=${22} /><span class="grow">${nameOf(id)}</span><span>給 ${nameOf(to)}</span><b class="num">${orig(r.shares[id], d.currency)}</b></div>`)}</div>`)
+          : html`<p>每個人都付了自己的份，沒有人欠錢（只留紀錄）。</p>`}
+        ${owes.length > 0 && selfPaid.length > 0 && html`<p class="sm" style="margin-top:8px">各付各的、不欠誰：${selfPaid.length <= 5 ? selfPaid.map(nameOf).join('、') : selfPaid.length + ' 人'}</p>`}
+        <p class="xs ink2" style="margin-top:6px">其他人打開 App 會看到這筆，按「確認」或「有異議」。</p></div>`}`}
   <//>`;
 }
 
-// ───────── 收公費 ─────────
+// ───────── 收公費（發起 → 大家陸續繳 → 管理人打勾）─────────
 function FundInSheet({ ctx, edit, onClose }) {
-  const [d, setD] = useState(() => edit ? { collector: edit.collector, currency: edit.currency, each: String(Object.values(edit.shares)[0] || ''), people: Object.keys(edit.shares), date: edit.date, note: edit.note || '' }
-    : { collector: ctx.me, currency: 'JPY', each: '', people: IDS.slice(), date: today(), note: '' });
+  const [d, setD] = useState(() => edit ? { collector: edit.collector, currency: edit.currency, each: String(edit.each || Object.values(edit.shares)[0] || ''), expect: edit.expect.length ? edit.expect : Object.keys(edit.shares), allPaid: false, date: edit.date, note: edit.note || '' }
+    : { collector: ctx.keeper || ctx.me, currency: 'JPY', each: '', expect: IDS.slice(), allPaid: false, date: today(), note: '' });
   const set = p => setD(o => ({ ...o, ...p }));
-  const each = num(d.each), err = !each ? '輸入每人繳多少' : !d.people.length ? '選一下誰繳了' : '';
+  const each = num(d.each), err = !each ? '輸入每人要繳多少' : !d.expect.length ? '選一下誰要繳' : '';
   const save = () => {
-    const e = { id: edit ? edit.id : newId(), type: 'fundIn', at: edit ? edit.at : Date.now(), by: edit ? edit.by : ctx.me, upd: Date.now(), title: '收公費', collector: d.collector, currency: d.currency,
-      shares: Object.fromEntries(ordered(d.people).map(id => [id, each])), date: d.date || today(), note: d.note.trim() };
-    if (edit && Object.keys(edit.disputes).length) e.disputes = edit.disputes;
+    const paid = edit ? Object.keys(edit.shares).filter(id => d.expect.includes(id)) : d.allPaid ? d.expect : [];
+    const e = { id: edit ? edit.id : newId(), type: 'fundIn', at: edit ? edit.at : Date.now(), by: edit ? edit.by : ctx.me, upd: Date.now(), title: '收公費', collector: d.collector, currency: d.currency, each,
+      expect: ordered(d.expect), shares: Object.fromEntries(ordered(paid).map(id => [id, each])), date: d.date || today(), note: d.note.trim() };
     ctx.act.saveEntry(e, edit); onClose();
+    if (!edit) ctx.open({ k: 'detail', id: e.id });
   };
-  return html`<${Sheet} title=${edit ? '修改收公費' : '收公費'} onClose=${onClose} full left="取消"
-    footer=${html`<div class=${'hint' + (err ? '' : ' ok')}>${err || `${d.people.length} 人 × ${orig(each, d.currency)} = ${orig(each * d.people.length, d.currency)}，由 ${nameOf(d.collector)} 保管`}</div><button class="btn" disabled=${!!err} onClick=${save}>${edit ? '儲存修改' : '收好了'}</button>`}>
+  return html`<${Sheet} title=${edit ? '修改這次收公費' : '發起收公費'} modal onClose=${onClose} full left="取消"
+    footer=${html`<div class=${'hint' + (err ? '' : ' ok')}>${err || `${d.expect.length} 人 × ${orig(each, d.currency)} = ${orig(each * d.expect.length, d.currency)}，交給 ${nameOf(d.collector)} 保管`}</div><button class="btn" disabled=${!!err} onClick=${save}>${edit ? '儲存修改' : '發起，開始收錢'}</button>`}>
+    <div class="note">公費是大家先繳到一個池子，之後門票、計程車、一起煮飯這類「全員的花費」都從這裡出，不用每次分帳。</div>
     <div class="lbl">每人繳多少</div>
     <${AmountBox} cur=${d.currency} setCur=${c => set({ currency: c })} value=${d.each} onInput=${v => set({ each: v })} />
-    <div class="lbl">誰收的<small>錢放在誰那裡</small></div>
-    <${PersonRow} value=${d.collector} onPick=${id => set({ collector: id })} />
-    <div class="lbl">誰繳了<span class="r"><button type="button" class="mini" onClick=${() => set({ people: IDS.slice() })}>全員</button><button type="button" class="mini" onClick=${() => set({ people: [] })}>清空</button></span></div>
-    <div class="box"><${PeoplePicker} sel=${d.people} onToggle=${id => set({ people: d.people.includes(id) ? d.people.filter(x => x !== id) : [...d.people, id] })} /></div>
+    <div class="lbl">交給誰保管<small>公費管理人</small></div>
+    <${PersonRow} first=${[ctx.keeper, ctx.me].filter(Boolean)} value=${d.collector} onPick=${id => set({ collector: id })} />
+    <div class="lbl">誰要繳<span class="r"><button type="button" class="mini" onClick=${() => set({ expect: IDS.slice() })}>全員</button><button type="button" class="mini" onClick=${() => set({ expect: [] })}>清空</button></span></div>
+    <div class="box"><${PeoplePicker} sel=${d.expect} onToggle=${id => set({ expect: d.expect.includes(id) ? d.expect.filter(x => x !== id) : [...d.expect, id] })} /></div>
+    ${!edit && html`<button type="button" class=${'treat plain' + (d.allPaid ? ' on' : '')} onClick=${() => set({ allPaid: !d.allPaid })} aria-pressed=${d.allPaid}><div><b>大家都已經繳了</b><span>${d.allPaid ? '全部記成已繳' : '沒開的話，之後誰繳了再一個一個打勾'}</span></div><i class="sw"></i></button>`}
     <div class="two"><div><div class="lbl">日期</div><input class="fld" type="date" value=${d.date} onInput=${e => set({ date: e.target.value })} /></div>
       <div><div class="lbl">備註</div><input class="fld" placeholder="例：第一次收" value=${d.note} onInput=${e => set({ note: e.target.value })} /></div></div>
   <//>`;
 }
 
+// ───────── 公費支出／請款：誰先墊 → 全員分攤 → 找管理人領錢 ─────────
+function FundOutSheet({ ctx, edit, preset, onClose }) {
+  const { me } = ctx, pr = preset || {};
+  const payers = ordered([...new Set(ctx.all.filter(e => e.type === 'fundIn' && !e.deleted).flatMap(e => [...e.expect, ...Object.keys(e.shares)]))]);
+  const [d, setD] = useState(() => edit ? { title: edit.title || '', cat: edit.cat || 'other', currency: edit.currency, rows: Object.entries(claimsOf(edit)).map(([id, v]) => ({ id, amt: String(v) })), people: edit.people.length ? edit.people : Object.keys(edit.shares), date: edit.date, note: edit.note || '' }
+    : { title: pr.title || '', cat: pr.cat || 'ticket', currency: pr.currency || 'JPY', rows: [{ id: me, amt: pr.amount ? String(pr.amount) : '' }], people: pr.people && pr.people.length ? pr.people : payers.length ? payers : IDS.slice(), date: pr.date || today(), note: '' });
+  const set = patch => setD(o => ({ ...o, ...(typeof patch === 'function' ? patch(o) : patch) }));
+  const [pick, setPick] = useState(-1), [who, setWho] = useState(false);
+  const cat = CAT[d.cat] || CAT.other, total = d.rows.reduce((a, r) => a + num(r.amt), 0);
+  const ids = d.rows.map(r => r.id), dupRow = ids.some((id, i) => ids.indexOf(id) !== i);
+  const err = !total ? '輸入先墊了多少錢' : d.rows.some(r => !r.id) ? '選一下是誰先墊的' : dupRow ? '同一個人請合併成一列' : !d.people.length ? '選一下這筆是誰的花費' : '';
+  const keeper = ctx.keeper;
+  const save = () => {
+    const claims = Object.fromEntries(d.rows.filter(r => num(r.amt) > 0).map(r => [r.id, num(r.amt)]));
+    const people = ordered(d.people);
+    const e = { id: edit ? edit.id : newId(), type: 'expense', fund: true, at: edit ? edit.at : Date.now(), by: edit ? edit.by : me, upd: Date.now(), title: d.title.trim() || cat.name, cat: d.cat, currency: d.currency, amount: total,
+      claims, mode: 'equal', people, shares: splitEqual(total, people), date: d.date || today(), note: d.note.trim() };
+    // 管理人自己墊的 → 直接視為已從公費拿；修改時保留仍然有效的發款紀錄
+    const reimb = {}; for (const id of Object.keys(claims)) { if (edit && edit.reimb[id] && claimsOf(edit)[id] === claims[id]) reimb[id] = edit.reimb[id]; else if (keeper && id === keeper) reimb[id] = keeper; }
+    e.reimb = reimb;
+    ctx.act.saveEntry(e, edit); onClose();
+  };
+  return html`<${Sheet} title=${edit ? '修改公費支出' : '公費支出・請款'} modal onClose=${onClose} full left="取消"
+    footer=${html`<div class=${'hint' + (err ? '' : ' ok')}>${err || `公費出 ${orig(total, d.currency)}，${d.people.length} 人分攤，每人約 ${orig(Math.floor(total / d.people.length), d.currency)}`}</div><button class="btn" disabled=${!!err} onClick=${save}>${edit ? '儲存修改' : '送出請款'}</button>`}>
+    <div class="note">先自己墊錢買，再記在這裡向公費請款；${keeper ? html`找管理人 <b>${nameOf(keeper)}</b> 領錢` : '找公費管理人領錢'}，他按「已發款」就完成。</div>
+    <div class="lbl">買了什麼</div>
+    <${CatCards} value=${d.cat} onPick=${id => set({ cat: id })} />
+    <div class="hscroll" style="margin-top:10px">${cat.presets.map(([, n]) => html`<button type="button" key=${n} class=${'pre' + (d.title === n ? ' on' : '')} onClick=${() => set({ title: n })}>${n}</button>`)}</div>
+    <input class="fld" style="margin-top:10px" placeholder="例如：清水寺門票、計程車、晚餐食材" value=${d.title} onInput=${e => set({ title: e.target.value })} />
+
+    <div class="lbl">誰先墊了多少<small>分搭計程車可以一人一列</small></div>
+    <div class="box">${d.rows.map((r, i) => html`<div class="iitem" key=${i}>
+      <div class="claimrow"><button type="button" class="whobtn" onClick=${() => setPick(pick === i ? -1 : i)}><${Av} id=${r.id} size=${34} /><span class="ell">${r.id ? nameOf(r.id) : '選人'}</span><${Ico} n="swap" /></button>
+        <span class="ink2">${sym(d.currency)}</span><input inputmode="numeric" pattern="[0-9]*" placeholder="0" value=${r.amt} onInput=${e => set(o => ({ rows: o.rows.map((x, k) => (k === i ? { ...x, amt: digits(e.target.value) } : x)) }))} />
+        ${d.rows.length > 1 && html`<button type="button" class="x" aria-label="刪除這一列" onClick=${() => { set(o => ({ rows: o.rows.filter((_, k) => k !== i) })); setPick(-1); }}>×</button>`}</div>
+      ${pick === i && html`<div style="padding:8px 0 2px"><${PeoplePicker} sel=${[r.id]} onToggle=${id => { set(o => ({ rows: o.rows.map((x, k) => (k === i ? { ...x, id } : x)) })); setPick(-1); }} /></div>`}</div>`)}
+      <button type="button" class="btn ghost sm2" style="width:100%;margin-top:12px" onClick=${() => { set(o => ({ rows: [...o.rows, { id: '', amt: '' }] })); setPick(d.rows.length); }}>＋ 還有別人也墊了（例如另一台計程車）</button>
+      ${d.rows.length > 1 && html`<div class="sumline"><b class="serif">合計</b><b class="num">${orig(total, d.currency)}</b></div>`}
+      <div class="conv" style="margin-top:8px"><span>${total ? `≈ ${money(toCents(total, d.currency, RATE), other(d.currency))}` : ''}</span><${CurSeg} value=${d.currency} onChange=${c => set({ currency: c })} /></div></div>
+
+    <div class="lbl">這是誰的花費<small>從這些人的公費裡平均扣</small><span class="r"><button type="button" class="mini" onClick=${() => setWho(!who)}>${who ? '收合' : '修改'}</button></span></div>
+    ${who ? html`<div class="box"><div class="row" style="justify-content:flex-end;margin-bottom:4px"><button type="button" class="mini" onClick=${() => set({ people: IDS.slice() })}>全員</button><button type="button" class="mini" onClick=${() => set({ people: [] })}>清空</button></div>
+      <${PeoplePicker} sel=${d.people} onToggle=${id => set(o => ({ people: o.people.includes(id) ? o.people.filter(x => x !== id) : [...o.people, id] }))} /></div>`
+      : html`<button type="button" class="box row" style="width:100%;text-align:left" onClick=${() => setWho(true)}><${Avs} ids=${ordered(d.people)} max=${8} /><span class="grow sm ink2" style="text-align:right">${d.people.length === IDS.length ? '全員' : ''} ${d.people.length} 人平均分攤</span></button>`}
+    <div class="two"><div><div class="lbl">日期</div><input class="fld" type="date" value=${d.date} onInput=${e => set({ date: e.target.value })} /></div>
+      <div><div class="lbl">備註</div><input class="fld" placeholder="可不填" value=${d.note} onInput=${e => set({ note: e.target.value })} /></div></div>
+  <//>`;
+}
+
 // ───────── 轉帳／私下借還（選填）─────────
-function TransferSheet({ ctx, edit, onClose }) {
+function TransferSheet({ ctx, edit, preset, onClose }) {
   const [d, setD] = useState(() => edit ? { from: edit.from, to: edit.to, currency: edit.currency, amount: String(edit.amount), title: edit.title || '', date: edit.date }
-    : { from: ctx.me, to: '', currency: 'TWD', amount: '', title: '還款', date: today() });
+        : { from: (preset && preset.from) || ctx.me, to: (preset && preset.to) || '', currency: 'JPY', amount: preset && preset.amount ? String(preset.amount) : '', title: '還款', date: today() });
   const set = p => setD(o => ({ ...o, ...p }));
   const err = !num(d.amount) ? '輸入金額' : !d.to ? '選一下給誰' : d.from === d.to ? '不能自己給自己' : '';
   const save = () => {
     const e = { id: edit ? edit.id : newId(), type: 'transfer', at: edit ? edit.at : Date.now(), by: edit ? edit.by : ctx.me, upd: Date.now(), title: d.title.trim() || '轉帳', from: d.from, to: d.to, currency: d.currency, amount: num(d.amount), date: d.date || today() };
-    if (edit && Object.keys(edit.disputes).length) e.disputes = edit.disputes;
+    if (edit && edit.settle) e.settle = true;
     ctx.act.saveEntry(e, edit); onClose();
   };
   return html`<${Sheet} title="登記轉帳／借還款" onClose=${onClose} full left="取消"
     footer=${html`<div class=${'hint' + (err ? '' : ' ok')}>${err || `${nameOf(d.from)} 給 ${nameOf(d.to)} ${orig(num(d.amount), d.currency)}`}</div><button class="btn" disabled=${!!err} onClick=${save}>記下來</button>`}>
-    <p class="sm mute" style="margin:2px 2px 0">私下借錢、提早還款想留紀錄時再用；登記後會算進結算。</p>
+    <p class="sm mute" style="margin:2px 2px 0">有人先還錢、或私下借錢想留紀錄時用；登記後會算進結算。</p>
     <div class="seg" style="margin-top:12px">${['還款', '借款', '代收代付'].map(n => html`<button type="button" class=${d.title === n ? 'on' : ''} onClick=${() => set({ title: n })}>${n}</button>`)}</div>
     <div class="lbl">金額</div><${AmountBox} cur=${d.currency} setCur=${c => set({ currency: c })} value=${d.amount} onInput=${v => set({ amount: v })} />
     <div class="lbl">誰拿錢出來</div><${PersonRow} value=${d.from} onPick=${id => set({ from: id })} />
@@ -266,54 +404,72 @@ function TransferSheet({ ctx, edit, onClose }) {
   <//>`;
 }
 
-// ───────── 個人記帳 ─────────
+// ───────── 個人記帳（備註、收據照片）─────────
+// 把照片縮到長邊 1280px 的 JPEG，手機拍的大圖也只剩一兩百 KB
+function shrinkImage(file) {
+  return new Promise((ok, no) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { const k = Math.min(1, 1280 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url); ok(cv.toDataURL('image/jpeg', 0.72)); };
+    img.onerror = () => { URL.revokeObjectURL(url); no(new Error('讀不到這張圖片')); };
+    img.src = url;
+  });
+}
+function Photo({ ctx, id, onZoom }) {
+  const [src, setSrc] = useState(null);
+  useEffect(() => { let on = true; setSrc(null); ctx.store.getBlob(id).then(v => on && setSrc(v || '')); return () => { on = false; }; }, [id]);
+  return src ? html`<img class="photo" src=${src} alt="照片" onClick=${() => onZoom && onZoom(src)} />` : html`<div class="photo ph">${src === '' ? '照片讀不到（可能還沒連上網路）' : '照片載入中…'}</div>`;
+}
 function PersonalSheet({ ctx, edit, onClose }) {
-  const [d, setD] = useState(() => edit ? { title: edit.title, cat: edit.cat, icon: edit.icon || '', currency: edit.currency, amount: String(edit.amount), date: edit.date }
-    : { title: '', cat: 'shop', icon: '', currency: 'JPY', amount: '', date: today() });
+  const [d, setD] = useState(() => edit ? { title: edit.title, cat: edit.cat, currency: edit.currency, amount: String(edit.amount), date: edit.date, note: edit.note || '', img: edit.img || '' }
+    : { title: '', cat: 'shop', currency: 'JPY', amount: '', date: today(), note: '', img: '' });
   const set = p => setD(o => ({ ...o, ...p }));
-  const cat = CAT[d.cat] || CAT.other, err = !num(d.amount) ? '輸入金額就可以了' : '';
-  const save = () => { ctx.act.saveEntry({ id: edit ? edit.id : newId(), type: 'personal', owner: ctx.me, by: ctx.me, at: edit ? edit.at : Date.now(), upd: Date.now(), title: d.title.trim() || cat.name, cat: d.cat, icon: d.icon || cat.icon, currency: d.currency, amount: num(d.amount), date: d.date || today() }, edit); onClose(); };
-  return html`<${Sheet} title=${edit ? '修改個人花費' : '個人花費'} onClose=${onClose} full left="取消"
-    right=${edit && html`<button style="color:var(--minus)" onClick=${() => { ctx.act.removeEntry(edit); onClose(); }}>刪除</button>`}
-    footer=${html`<div class=${'hint' + (err ? '' : ' ok')}>${err || '只有你自己的「我的」頁看得到，不會算進團體帳'}</div><button class="btn" disabled=${!!err} onClick=${save}>記下來</button>`}>
-    <${CatCards} value=${d.cat} onPick=${id => set({ cat: id, icon: '' })} />
-    <div class="hscroll" style="margin-top:10px">${cat.presets.map(([ic, n]) => html`<button type="button" key=${n} class=${'pre' + (d.title === n ? ' on' : '')} onClick=${() => set({ title: n, icon: ic })}>${ic} ${n}</button>`)}</div>
-    <div class="lbl">品名</div><input class="fld" placeholder=${`例如：${cat.presets[0][1]}`} value=${d.title} onInput=${e => set({ title: e.target.value })} />
+  const [busy, setBusy] = useState(false), [zoom, setZoom] = useState('');
+  const cat = CAT[d.cat] || CAT.other, err = busy ? '照片上傳中…' : !num(d.amount) ? '輸入金額就可以了' : '';
+  const pick = async ev => {
+    const f = ev.target.files && ev.target.files[0]; ev.target.value = '';
+    if (!f) return;
+    setBusy(true);
+    try { const data = await shrinkImage(f), id = newId(); if (await ctx.store.putBlob(id, data)) set({ img: id }); else ctx.toast('照片沒傳上去，等網路好一點再試', STK.gasp); }
+    catch (e) { ctx.toast('這張圖片讀不到，換一張試試', STK.gasp); }
+    setBusy(false);
+  };
+  const save = () => { ctx.act.saveEntry({ id: edit ? edit.id : newId(), type: 'personal', owner: ctx.me, by: ctx.me, at: edit ? edit.at : Date.now(), upd: Date.now(), title: d.title.trim() || cat.name, cat: d.cat, currency: d.currency, amount: num(d.amount), date: d.date || today(), note: d.note.trim(), ...(d.img ? { img: d.img } : {}) }, edit); onClose(); };
+  return html`<${Sheet} title=${edit ? '修改個人花費' : '個人花費'} modal onClose=${onClose} full left="取消"
+    right=${edit && html`<button style="color:var(--minus)" onClick=${() => ctx.confirm({ text: `確定刪除「${edit.title}」？`, ok: '刪除', img: STK.gasp, onOk: () => { ctx.act.removeEntry(edit); onClose(); } })}>刪除</button>`}
+    footer=${html`<div class=${'hint' + (err ? '' : ' ok')}>${err || '只放在你自己的「我的」頁，不會算進大家的分帳'}</div><button class="btn" disabled=${!!err} onClick=${save}>${edit ? '儲存修改' : '記下來'}</button>`}>
+    <${CatCards} value=${d.cat} onPick=${id => set({ cat: id })} />
+    <div class="hscroll" style="margin-top:10px">${cat.presets.map(([, n]) => html`<button type="button" key=${n} class=${'pre' + (d.title === n ? ' on' : '')} onClick=${() => set({ title: n })}>${n}</button>`)}</div>
+    <div class="lbl">買了什麼</div><input class="fld" placeholder=${`例如：${cat.presets[0][1]}`} value=${d.title} onInput=${e => set({ title: e.target.value })} />
     <div class="lbl">金額</div><${AmountBox} cur=${d.currency} setCur=${c => set({ currency: c })} value=${d.amount} onInput=${v => set({ amount: v })} />
+    <div class="lbl">備註<small>例如：這一單回家要跟誰收、幫誰代買</small></div>
+    <textarea class="fld" rows="2" maxlength="300" placeholder="可不填" value=${d.note} onInput=${e => set({ note: e.target.value })}></textarea>
+    <div class="lbl">照片<small>收據或商品，拍照或從相簿選</small></div>
+    ${d.img ? html`<div class="photobox"><${Photo} ctx=${ctx} id=${d.img} onZoom=${setZoom} /><div class="two" style="margin-top:8px"><label class="btn ghost sm2 filebtn">換一張<input type="file" accept="image/*" onChange=${pick} /></label><button type="button" class="btn ghost sm2" onClick=${() => set({ img: '' })}>拿掉照片</button></div></div>`
+      : html`<label class=${'addphoto filebtn' + (busy ? ' busy' : '')}><${Ico} n="plus" /><span>${busy ? '處理中…' : '加一張照片'}</span><input type="file" accept="image/*" disabled=${busy} onChange=${pick} /></label>`}
     <div class="lbl">日期</div><input class="fld" type="date" value=${d.date} onInput=${e => set({ date: e.target.value })} />
+    ${zoom && html`<div class="zoom" onClick=${() => setZoom('')}><img src=${zoom} alt="照片" /></div>`}
   <//>`;
 }
 
-// ───────── 單筆明細＋異議 ─────────
+// ───────── 單筆明細：誰付、誰要給誰、確認與異議 ─────────
 function DetailSheet({ ctx, id, onClose }) {
   const e = ctx.all.find(x => x.id === id);
-  const [txt, setTxt] = useState(''), [reply, setReply] = useState({});
+  const [txt, setTxt] = useState(''), [reply, setReply] = useState({}), [ask, setAsk] = useState(false);
   if (!e) return null;
-  const m = meta(e), fx = effects(e, RATE), mine = e.by === ctx.me, cur = e.currency, total = entryAmount(e);
+  const me = ctx.me, m = meta(e), fx = effects(e, RATE), mine = e.by === me, cur = e.currency, total = entryAmount(e);
   const disputes = Object.entries(e.disputes || {}).sort((a, b) => a[1].at - b[1].at);
-  const shareIds = ordered(Object.keys(e.shares), payerOf(e));
-  const editKind = e.type === 'fundIn' ? 'fundIn' : e.type === 'transfer' ? 'transfer' : 'add';
-  return html`<${Sheet} title="明細" onClose=${onClose} full
-    footer=${e.deleted ? html`<div class="hint">這一筆已經刪除</div>` : mine ? html`<div class="two"><button class="btn danger" onClick=${() => ctx.confirm({ text: `確定刪除「${m.title}」？\n刪除會留在活動紀錄裡。`, ok: '刪除', img: STK.gasp, onOk: () => { ctx.act.removeEntry(e); onClose(); } })}>刪除</button><button class="btn" onClick=${() => ctx.open({ k: editKind, edit: e })}>修改</button></div>`
-      : html`<div class="hint ok">這筆由 ${nameOf(e.by)} 記錄。覺得哪裡不對，可以在上面提出異議</div>`}>
-    <div class="dhead"><div class=${'ico ' + m.cls}>${m.icon}</div><h3>${m.title}${e.deleted && html`<span class="tag no">已刪除</span>`}</h3>
-      <div class="big">${orig(total, cur)}</div><div class="sm mute">≈ ${money(fx.total, other(cur))}　·　${dayLabel(e.date).md} ${dayLabel(e.date).w}</div></div>
-    ${e.treat && html`<div class="treatban"><img src=${STK.heart} alt="" /><span>${nameOf(e.payer)} 請客！大家記得說謝謝 ♡</span></div>`}
-    <div class="card">
-      ${e.type === 'expense' && html`<div class="kv"><span class="k">${e.fund ? '付款' : '誰先付'}</span>${e.fund ? html`<span class="who"><${Av} id="fund" />公費（${nameOf(e.handler)} 經手）</span>` : html`<${Who} id=${e.payer} />`}</div>`}
-      ${e.type === 'fundIn' && html`<div class="kv"><span class="k">誰保管</span><${Who} id=${e.collector} /></div>`}
-      ${e.type === 'transfer' && html`<div class="kv"><span class="k">誰給誰</span><span class="row" style="gap:6px"><${Who} id=${e.from} /> → <${Who} id=${e.to} /></span></div>`}
-      <div class="kv"><span class="k">記錄人</span><span class="who"><${Av} id=${e.by} />${nameOf(e.by)}<span class="mute xs">　${clock(e.at)}${e.upd > e.at + 5000 ? '（改過）' : ''}</span></span></div>
-      ${e.note && html`<div class="kv"><span class="k">備註</span><span>${e.note}</span></div>`}
-    </div>
-    ${e.type === 'expense' && e.treat && html`<div class="sec-h" style="margin-top:18px"><h2>被請的人</h2></div><div class="card"><div class="row wrap" style="gap:8px 12px">${e.people.map(id => html`<${Who} id=${id} key=${id} />`)}</div></div>`}
-    ${e.type !== 'transfer' && !e.treat && html`<div class="sec-h" style="margin-top:18px"><h2>${e.type === 'fundIn' ? '誰繳了' : '每個人分攤'}</h2><span class="sm mute">${shareIds.length} 人</span></div>
-      <div class="card">${shareIds.map(sid => html`<div class="srow" key=${sid}><${Av} id=${sid} /><span class="grow">${nameOf(sid)}${sid === ctx.me ? html`<span class="tag ok">我</span>` : ''}</span>
-        <div><b>${orig(e.shares[sid], cur)}</b><small>≈ ${money(fx.sharesC[sid], other(cur))}</small></div></div>`)}</div>`}
-    ${e.items.length > 0 && html`<div class="sec-h" style="margin-top:18px"><h2>點餐明細</h2><span class="sm mute">${e.tax ? `外加 ${e.tax}% 稅` : '已含稅'}</span></div>
-      <div class="card">${e.items.map((it, i) => html`<div class="kv" key=${i}><span class="grow ell">${it.name}</span><${Avs} ids=${it.who} max=${4} /><b class="num">${orig(it.price, cur)}</b></div>`)}</div>`}
-
-    <div class="sec-h" style="margin-top:18px"><h2>異議與討論</h2><span class="sm mute">${disputes.length ? `${disputes.length} 則` : ''}</span></div>
+  const pm = payMap(e), ps = payersOf(e), owes = owesOf(e);
+  const shareIds = ordered(Object.keys(e.shares), ps[0]);
+  const editKind = e.type === 'fundIn' ? 'fundIn' : e.type === 'transfer' ? 'transfer' : e.fund ? 'fundOut' : 'add';
+  const cl = claimsOf(e), keeper = ctx.keeper;
+  const inv = [...involved(e)].filter(x => x !== e.by), ackedBy = inv.filter(x => acked(e, x));
+  const boxRef = useRef(null), line = myLine(e, me), hot = disputes.some(x => x[1].status === 'open');
+  useEffect(() => { if (ask && boxRef.current) { boxRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' }); const ta = boxRef.current.querySelector('textarea'); ta && ta.focus({ preventScroll: true }); } }, [ask]);
+  const iNeed = needAck(e, me), canSay = !mine && !e.deleted;
+  const paidOrig = pid => Object.keys(pm || {}).filter(x => pm[x] === pid).reduce((a, x) => a + e.shares[x], 0);
+  const dispBlock = html`${[0].map(() => html`
+    ${(disputes.length > 0 || canSay) && html`<div class="sec-h" style="margin-top:16px"><h2>異議與討論</h2><span class="sm mute">${disputes.length ? `${disputes.length} 則` : ''}</span></div>`}
     ${disputes.map(([did, dp]) => html`<div class=${'dsp' + (dp.status === 'open' ? '' : ' done')} key=${did}>
       <div class="row"><${Who} id=${dp.by} /><span class="mute xs">${clock(dp.at)}</span><span class=${'tag ' + (dp.status === 'accepted' ? 'ok' : dp.status === 'rejected' ? 'no' : '')} style="margin-left:auto">${dp.status === 'open' ? '等待回覆' : dp.status === 'accepted' ? '已接受' : '維持原樣'}</span></div>
       <p class="q">${dp.text}</p>
@@ -321,10 +477,47 @@ function DetailSheet({ ctx, id, onClose }) {
       ${dp.status === 'open' && mine && !e.deleted && html`<input class="fld" style="height:42px;margin:6px 0 8px" placeholder="回覆一句（可不填）" value=${reply[did] || ''} onInput=${ev => setReply({ ...reply, [did]: ev.target.value })} />
         <div class="two"><button class="btn ghost sm2" onClick=${() => ctx.act.resolve(e, did, 'rejected', reply[did])}>維持原樣</button><button class="btn sm2" onClick=${() => { ctx.act.resolve(e, did, 'accepted', reply[did]); ctx.open({ k: editKind, edit: e }); }}>接受並修改</button></div>`}
     </div>`)}
-    ${!mine && !e.deleted && html`<div class="card" style="margin-top:8px"><textarea class="fld" rows="2" placeholder="哪裡怪怪的？例如：我那天沒吃、金額應該是 ¥5,200" value=${txt} onInput=${ev => setTxt(ev.target.value)}></textarea>
-      <button class="btn warm sm2" style="width:100%;margin-top:8px" disabled=${!txt.trim()} onClick=${() => { ctx.act.dispute(e, txt.trim()); setTxt(''); }}>✋ 我有異議</button>
+    ${canSay && (ask || !iNeed) && html`<div class="card" style="margin-top:8px" ref=${boxRef}><textarea class="fld" rows="2" placeholder="哪裡怪怪的？例如：我那天沒吃、金額應該是 ¥5,200、漏了我" value=${txt} onInput=${ev => setTxt(ev.target.value)}></textarea>
+      <button class="btn warm sm2" style="width:100%;margin-top:8px" disabled=${!txt.trim()} onClick=${() => { ctx.act.dispute(e, txt.trim()); setTxt(''); setAsk(false); }}>送出異議</button>
       <p class="xs mute" style="margin-top:6px;text-align:center">會通知 ${nameOf(e.by)}，由記錄人決定是否修改</p></div>`}
-    ${mine && !disputes.length && html`<p class="sm mute" style="text-align:center;padding:8px">目前沒有人有意見</p>`}
+`)}`;
+  return html`<${Sheet} title="這一筆" onClose=${onClose} full
+    footer=${e.deleted ? html`<div class="hint">這一筆已經刪除</div>`
+      : mine ? html`<div class="two"><button class="btn danger" onClick=${() => ctx.confirm({ text: `確定刪除「${m.title}」？\n刪除會留在活動紀錄裡。`, ok: '刪除', img: STK.gasp, onOk: () => { ctx.act.removeEntry(e); onClose(); } })}>刪除</button><button class="btn" disabled=${!!e.settle} onClick=${() => ctx.open({ k: editKind, edit: e })}>${e.settle ? '清算付款不能改' : '修改'}</button></div>`
+      : iNeed ? html`<div class="two"><button class="btn ghost" onClick=${() => setAsk(true)}>有異議</button><button class="btn" onClick=${() => { ctx.act.ack(e); onClose(); }}>✓ 確認沒問題</button></div>`
+      : html`<div class="hint ok">${acked(e, me) ? '你已經確認過這筆 ✓' : `這筆由 ${nameOf(e.by)} 記錄`}${canSay ? '　覺得不對可以在下方提出異議' : ''}</div>`}>
+    <div class="dhead"><div class=${'ico ' + m.cls}><${Ico} n=${m.ic} /></div><h3>${m.title}${e.deleted && html`<span class="tag no">已刪除</span>`}</h3>
+      <div class="big">${disp(total, cur)}</div><div class="sm ink2">≈ ${dispAlt(total, cur)}　·　${dayLabel(e.date).md} ${dayLabel(e.date).w}${e.note ? `　·　${e.note}` : ''}${cur === 'TWD' ? `　·　以台幣 NT$${fmt(total)} 輸入` : ''}</div>
+      ${line && !e.deleted && html`<div class="myline">${line}</div>`}</div>
+    ${hot && dispBlock}
+    ${e.treat && html`<div class="treatban"><img src=${STK.heart} alt="" /><span>${nameOf(e.payer)} 請客！大家記得說謝謝 ♡</span></div>`}
+
+    ${e.type === 'expense' && html`<div class="sec-h"><h2>${e.fund ? '① 誰先墊的' : '① 誰付的錢'}</h2>${e.method && html`<span class="tag">${METHOD[e.method]}</span>`}</div>
+      <div class="card">${e.fund ? Object.keys(cl).map(cid => html`<div class="srow" key=${cid}><${Av} id=${cid} /><div class="grow">${nameOf(cid)} 先墊<div class="xs ink2">${e.reimb[cid] ? `已向 ${nameOf(e.reimb[cid])} 領回公費` : `還沒領，找${keeper ? ' ' + nameOf(keeper) + ' ' : '管理人'}拿`}</div></div><b>${money(fx.paidC[cid] || 0, CUR)}</b>
+            ${!e.deleted && (e.reimb[cid] ? html`<span class="tag ok">已發款</span>` : html`<button class="btn sm2" onClick=${() => ctx.confirm({ text: `公費管理人已經把 ${money(fx.paidC[cid] || 0, CUR)} 交給 ${nameOf(cid)} 了嗎？`, ok: '已發款', img: STK.coin, onOk: () => ctx.act.reimburse(e, cid, fx.paidC[cid] || 0) })}>已發款</button>`)}</div>`)
+        : ps.map(pid => { const cov = Object.keys(pm).filter(x => pm[x] === pid && x !== pid); return html`<div class="srow" key=${pid}><${Av} id=${pid} /><div class="grow">${nameOf(pid)}
+            <div class="xs mute">${e.treat ? `請 ${e.people.length} 人` : cov.length ? `含幫 ${cov.length <= 4 ? cov.map(nameOf).join('、') : cov.length + ' 人'} 先出` : '付自己的份'}</div></div><b>${e.treat ? disp(total, cur) : money(fx.paidC[pid] || 0, CUR)}</b></div>`; })}</div>
+      <div class="sec-h" style="margin-top:16px"><h2>${e.fund ? '② 錢怎麼算' : '② 所以誰要給誰'}</h2></div>
+      <div class="result">${e.treat ? html`<p>請客，沒有人需要給錢。</p>` : e.fund ? html`<p>這筆由公費出：有份的人從自己的公費扣，不會有人互相欠錢。先墊的人找管理人領回。</p>`
+        : owes.length ? owes.map(([to, list]) => html`<div class="owe" key=${to}>${list.map(([fid, amt]) => html`<div class=${'oweline' + (fid === me || to === me ? ' me' : '')} key=${fid}><${Av} id=${fid} size=${24} /><span>${nameOf(fid)}</span><span class="arr">給</span><${Av} id=${to} size=${24} /><span class="grow">${nameOf(to)}</span><b class="num">${money(fx.sharesC[fid] || 0, CUR)}</b></div>`)}</div>`)
+        : html`<p>每個人都付了自己的份，沒有人欠錢。</p>`}</div>`}
+    ${e.type === 'fundIn' && html`<div class="card"><div class="kv"><span class="k">公費管理人</span><${Who} id=${e.collector} /></div><div class="kv"><span class="k">每人</span><b class="num">${disp(e.each || Object.values(e.shares)[0] || 0, cur)}</b></div></div>
+      <div class="sec-h" style="margin-top:16px"><h2>誰繳了<span class="en">${Object.keys(e.shares).length} / ${(e.expect.length || Object.keys(e.shares).length)} 人</span></h2>${!e.deleted && e.expect.some(x => !e.shares[x]) && html`<button class="link" onClick=${() => ctx.confirm({ text: '全部的人都已經把公費交給管理人了嗎？', ok: '全部已繳', img: STK.coin, onOk: () => ctx.act.markPaid(e, e.expect.filter(x => !e.shares[x]), true) })}>全部已繳</button>`}</div>
+      <div class="box"><div class="pgrid">${ordered([...new Set([...e.expect, ...Object.keys(e.shares)])]).map(pid => html`<button type="button" key=${pid} class=${'pp' + (e.shares[pid] ? ' on' : '')} disabled=${e.deleted} onClick=${() => ctx.act.markPaid(e, [pid], !e.shares[pid])}><${Av} id=${pid} />${e.shares[pid] && html`<i class="ck">✓</i>`}<span class="ell">${nameOf(pid)}</span><em>${e.shares[pid] ? '已繳' : '未繳'}</em></button>`)}</div>
+        <p class="xs ink2" style="margin:8px 2px 0">收到誰的錢，就點他的頭像打勾；點錯再點一次取消。</p></div>`}
+    ${e.type === 'transfer' && html`<div class="card"><div class="kv"><span class="k">誰把錢給誰</span><span class="row" style="gap:6px"><${Who} id=${e.from} /> → <${Who} id=${e.to} /></span></div></div>`}
+
+    ${e.type === 'expense' && e.treat && html`<div class="sec-h" style="margin-top:16px"><h2>被請的人</h2></div><div class="card"><div class="row wrap" style="gap:8px 12px">${e.people.map(pid => html`<${Who} id=${pid} key=${pid} />`)}</div></div>`}
+    ${e.type === 'expense' && !e.treat && html`<div class="sec-h" style="margin-top:16px"><h2>${e.fund ? '③ 從誰的公費扣' : '③ 每個人的份'}</h2><span class="sm mute">${shareIds.length} 人</span></div>
+      <div class="card">${shareIds.map(sid => html`<div class="srow" key=${sid}><${Av} id=${sid} /><span class="grow">${nameOf(sid)}${sid === me ? html`<span class="tag ok">我</span>` : ''}${acked(e, sid) ? html`<span class="tag ok">✓ 已確認</span>` : ''}</span>
+        <div><b>${money(fx.sharesC[sid] || 0, CUR)}</b><small>≈ ${money(fx.sharesC[sid] || 0, other(CUR))}</small></div></div>`)}</div>`}
+    ${e.items.length > 0 && html`<div class="sec-h" style="margin-top:16px"><h2>逐項明細</h2><span class="sm mute">${e.tax ? `外加 ${e.tax}% 稅` : '已含稅'}</span></div>
+      <div class="card">${e.items.map((it, i) => html`<div class="kv" key=${i}><span class="grow ell">${it.name}</span><${Avs} ids=${it.who} max=${4} /><b class="num">${disp(it.price, cur)}</b></div>`)}</div>`}
+
+    <div class="card" style="margin-top:16px"><div class="kv"><span class="k">記錄人</span><span class="who"><${Av} id=${e.by} />${nameOf(e.by)}<span class="mute xs">　${clock(e.at)}${e.upd > e.at + 5000 ? '（改過）' : ''}</span></span></div>
+      ${inv.length > 0 && html`<div class="kv"><span class="k">大家確認</span><span class="sm">${ackedBy.length} / ${inv.length} 人已確認${ackedBy.length < inv.length ? html`<span class="xs ink2">　還沒：${inv.filter(x => !acked(e, x)).slice(0, 4).map(nameOf).join('、')}${inv.length - ackedBy.length > 4 ? '…' : ''}</span>` : ' ✓'}</span></div>`}</div>
+
+    ${!hot && dispBlock}
   <//>`;
 }
 
@@ -342,20 +535,20 @@ function ActivitySheet({ ctx, onClose }) {
 function RevealSheet({ ctx, onClose }) {
   const { S, me, cur } = ctx;
   const top = (o, f = v => v) => { const a = IDS.map(id => [id, f(o[id])]).filter(x => x[1] > 0).sort((x, y) => y[1] - x[1]); return a[0]; };
-  const low = (() => { const a = IDS.map(id => [id, S.spent[id] + S.personal[id]]).filter(x => x[1] > 0).sort((x, y) => x[1] - y[1]); return a.length > 1 ? a[0] : null; })();
-  const catTop = c => top(Object.fromEntries(IDS.map(id => [id, (S.spentByCat[id][c] || 0) + (S.personalByCat[id][c] || 0)])));
+  const low = (() => { const a = IDS.map(id => [id, S.spent[id]]).filter(x => x[1] > 0).sort((x, y) => x[1] - y[1]); return a.length > 1 ? a[0] : null; })();
+  const catTop = c => top(Object.fromEntries(IDS.map(id => [id, S.spentByCat[id][c] || 0])));
   const debtor = (() => { const a = IDS.map(id => [id, -(S.balance[id] + Math.max(0, S.fundHeld[id]))]).sort((x, y) => y[1] - x[1])[0]; return a && a[1] >= 100 ? a : null; })();
   const A = [
-    ['🏦', '行動提款機', '先墊最多錢', top(S.paid), v => money(v, cur)],
-    ['🎁', '請客大戶', '請客金額最高', top(S.treat), v => money(v, cur)],
-    ['🍜', '吃貨之王', '餐飲花最多', catTop('food'), v => money(v, cur)],
-    ['🛍️', '購物魔人', '購物花最多', catTop('shop'), v => money(v, cur)],
-    ['✍️', '記帳小天使', '記最多筆帳', top(S.recorded), v => `${v} 筆`],
-    ['🧐', '糾察隊長', '提出最多異議', top(S.disputes), v => `${v} 次`],
-    ['🍃', '省錢仙人', '總花費最少', low, v => money(v, cur)],
-    ['💸', '你還願意還錢嗎？', '目前欠最多', debtor, v => money(v, cur)],
+    ['coin', '行動提款機', '先墊最多錢', top(S.paid), v => money(v, cur)],
+    ['treat', '請客大戶', '請客金額最高', top(S.treat), v => money(v, cur)],
+    ['food', '吃貨之王', '餐飲花最多', catTop('food'), v => money(v, cur)],
+    ['shop', '購物魔人', '購物花最多', catTop('shop'), v => money(v, cur)],
+    ['guide', '記帳小天使', '記最多筆帳', top(S.recorded), v => `${v} 筆`],
+    ['flag', '糾察隊長', '提出最多異議', top(S.disputes), v => `${v} 次`],
+    ['other', '省錢仙人', '總花費最少', low, v => money(v, cur)],
+    ['fund', '你還願意還錢嗎？', '目前欠最多', debtor, v => money(v, cur)],
   ].filter(a => a[3]);
-  const held = Math.max(0, S.fundHeld[me]), b = S.balance[me] + held, even = Math.abs(b) < 100;
+  const held = ctx.final ? 0 : Math.max(0, S.fundHeld[me]), b = ctx.final ? ctx.plan.filter(t => !t.paid).reduce((a, t) => a + (t.to === me ? t.amount : t.from === me ? -t.amount : 0), 0) * 100 : S.balance[me] + held, even = Math.abs(b) < 100;
   const conf = useMemo(() => Array.from({ length: 26 }, (_, i) => ({ l: (i * 37) % 100, d: (i % 9) * 0.12, c: ['#F7C56B', '#E6D7BA', '#9DB4D3', '#F6BFC6', '#BFDDB0'][i % 5] })), []);
   return html`<${Sheet} title="大清算" onClose=${onClose} full>
     <div class="report"><div class="confetti">${conf.map((c, i) => html`<i key=${i} style=${`left:${c.l}%;background:${c.c};animation-delay:${c.d}s`}></i>`)}</div>
@@ -364,139 +557,268 @@ function RevealSheet({ ctx, onClose }) {
       <div class="big">${money(S.spent[me] + S.personal[me], cur)}</div>
       <div class="sm ink2">這趟總共花了（團體分攤 ${money(S.spent[me], cur)}${S.personal[me] ? `＋個人 ${money(S.personal[me], cur)}` : ''}）</div>
       <div class="row wrap" style="justify-content:center;margin-top:10px;gap:6px"><span class="chip">先墊 ${money(S.paid[me], cur)}</span>${S.treat[me] > 0 && html`<span class="chip">請客 ${money(S.treat[me], cur)}</span>`}
-        <span class="chip" style=${even ? '' : `color:var(--${b > 0 ? 'plus' : 'minus'})`}>${even ? '已經打平' : b > 0 ? `等著收 ${money(b, cur)}` : `該還 ${money(-b, cur)}`}</span>${held >= 100 && html`<span class="chip">👛 手上公費 ${money(held, cur)} 要退給大家</span>`}</div></div>
+        <span class="chip" style=${even ? '' : `color:var(--${b > 0 ? 'plus' : 'minus'})`}>${even ? '已經打平' : b > 0 ? `等著收 ${money(b, cur)}` : `該還 ${money(-b, cur)}`}</span>${held >= 100 && html`<span class="chip">手上公費 ${money(held, cur)} 要退給大家</span>`}</div></div>
     <div class="sec"><div class="sec-h"><h2>頒獎典禮<span class="en">Awards</span></h2></div>
-      ${A.length ? A.map((a, i) => html`<div class="award" key=${a[1]} style=${`animation-delay:${0.15 + i * 0.09}s`}><div class="em">${a[0]}</div><div class="grow"><div class="ti">${a[1]}</div><div class="xs mute">${a[2]} · ${a[4](a[3][1])}</div></div><div style="text-align:center"><${Av} id=${a[3][0]} /><div class="xs">${nameOf(a[3][0])}</div></div></div>`)
+      ${A.length ? A.map((a, i) => html`<div class="award" key=${a[1]} style=${`animation-delay:${0.15 + i * 0.09}s`}><div class="em"><${Ico} n=${a[0]} /></div><div class="grow"><div class="ti">${a[1]}</div><div class="xs mute">${a[2]} · ${a[4](a[3][1])}</div></div><div style="text-align:center"><${Av} id=${a[3][0]} /><div class="xs">${nameOf(a[3][0])}</div></div></div>`)
         : html`<div class="empty"><img src=${STK.sleep} alt="" />還沒有帳可以算</div>`}</div>
-    <div class="sec"><div class="sec-h"><h2>花費排行<span class="en">Ranking</span></h2></div>
-      <div class="card"><${Bars} rows=${IDS.map(id => [nameOf(id), S.spent[id] + S.personal[id]]).filter(x => x[1] > 0).sort((x, y) => y[1] - x[1])} cur=${cur} /></div></div>
+    <div class="sec"><div class="sec-h"><h2>分帳花費排行<span class="en">不含個人花費</span></h2></div>
+      <div class="card"><${Bars} rows=${IDS.map(id => [nameOf(id), S.spent[id]]).filter(x => x[1] > 0).sort((x, y) => y[1] - x[1])} cur=${cur} /></div></div>
     <button class="btn" style="margin-top:18px" onClick=${onClose}>看轉帳清單</button>
   <//>`;
 }
 const Bars = ({ rows, cur }) => { const mx = Math.max(1, ...rows.map(r => r[1])); return rows.length ? html`<div class="bars">${rows.map(r => html`<div class="b" key=${r[0]}><span class="ell">${r[0]}</span><span><i style=${`width:${Math.max(2, (r[1] / mx) * 100)}%`}></i></span><b>${money(r[1], cur)}</b></div>`)}</div>` : html`<p class="sm mute" style="text-align:center">還沒有資料</p>`; };
 
-// ───────── 分頁：帳本 ─────────
+// ───────── 分頁：分帳（首頁）─────────
+// 這筆帳對「我」來說是什麼意思（一句話）
+function myLine(e, me) {
+  const o = v => disp(v, e.currency), fx = effects(e, RATE), m$ = c => money(c || 0, CUR);
+  if (e.type === 'fundIn') return e.shares[me] ? `你繳了 ${o(e.shares[me])} 公費，由 ${nameOf(e.collector)} 保管` : e.expect.includes(me) ? `要繳 ${o(e.each || 0)} 公費給 ${nameOf(e.collector)}` : e.collector === me ? `你保管這筆公費，已收 ${o(entryAmount(e))}` : '';
+  if (e.type === 'transfer') return e.from === me ? `你給了 ${nameOf(e.to)} ${o(e.amount)}` : e.to === me ? `${nameOf(e.from)} 給了你 ${o(e.amount)}` : '';
+  if (e.type !== 'expense') return '';
+  if (e.treat) return e.payer === me ? `你請客 ${o(e.amount)}` : e.people.includes(me) ? `${nameOf(e.payer)} 請你，不用給錢` : '';
+  const mine = e.shares[me] || 0, pm = payMap(e);
+  if (e.fund) { const cl = claimsOf(e); if (cl[me]) return e.reimb[me] ? `你先墊的 ${m$(fx.paidC[me])} 已經領回公費` : `你先墊了 ${m$(fx.paidC[me])}，找公費管理人領回`; return mine ? `你的份 ${m$(fx.sharesC[me])} 從公費扣，不用另外給錢` : ''; }
+  const cov = Object.keys(pm).filter(x => pm[x] === me && x !== me), back = cov.reduce((a, x) => a + (fx.sharesC[x] || 0), 0);
+  if (mine && pm[me] !== me) return `你要給 ${nameOf(pm[me])} ${m$(fx.sharesC[me])}（${nameOf(pm[me])} 幫你先出）`;
+  if (cov.length) return `你先付了，要跟 ${cov.length <= 3 ? cov.map(nameOf).join('、') : cov.length + ' 個人'} 收回 ${m$(back)}`;
+  if (mine) return `你自己付了 ${m$(fx.sharesC[me])}，不欠誰`;
+  return '';
+}
 function EntryRow({ e, ctx }) {
-  const m = meta(e), n = openDisputes(e).length, c = effects(e, RATE).total || toCents(e.amount, e.currency, RATE);
+  const m = meta(e), n = openDisputes(e).length, me = ctx.me;
+  const sub2 = e.type === 'expense' ? (e.treat ? (e.payer === me ? '我請客' : e.people.includes(me) ? '被請客' : '沒有我') : e.shares[me] ? `我的份 ${money(effects(e, RATE).sharesC[me] || 0, CUR)}` : '沒有我的份')
+    : e.type === 'fundIn' ? (e.shares[me] ? `我繳 ${disp(e.shares[me], e.currency)}` : '') : '';
   return html`<button class="item" onClick=${() => ctx.open(e.type === 'personal' ? { k: 'personal', edit: e } : { k: 'detail', id: e.id })}>
-    <div class=${'ico ' + m.cls}>${m.icon}</div>
-    <div class="grow"><div class="t ell">${m.title}${n > 0 && html`<span class="tag">異議 ${n}</span>`}</div><div class="s ell">${m.sub}${e.note ? ` · ${e.note}` : ''}</div></div>
-    <div class="amt"><b>${orig(entryAmount(e), e.currency)}</b><span>≈ ${money(c, other(e.currency))}</span></div></button>`;
+    <div class=${'ico ' + m.cls}><${Ico} n=${m.ic} /></div>
+    <div class="grow"><div class="t ell">${m.title}${n > 0 && html`<span class="tag">異議 ${n}</span>`}${needAck(e, me) && html`<span class="tag">待我確認</span>`}</div><div class="s ell">${m.sub}${e.note ? ` · ${e.note}` : ''}${e.img ? ' · 有照片' : ''}</div></div>
+    <div class="amt"><b>${ctx.show(e)}</b><span>${sub2}</span></div></button>`;
 }
 function Home({ ctx }) {
   const { S, me, cur, all } = ctx;
   const [q, setQ] = useState(''), [day, setDay] = useState(''), [sumOpen, setSumOpen] = useState('');
-  const group = useMemo(() => all.filter(e => !e.deleted && e.type !== 'personal'), [all]);
+  const group = useMemo(() => all.filter(e => !e.deleted && isGroup(e)), [all]);
   const days = useMemo(() => [...new Set(group.map(e => e.date))].sort().reverse(), [group]);
   const list = useMemo(() => {
     const toks = q.trim().split(/\s+/).filter(Boolean);
     return group.filter(e => (!day || e.date === day) && toks.every(t => {
-      if (/^[@＠]/.test(t)) { const k = t.slice(1); const ids = P.filter(p => p.name.includes(k)).map(p => p.id); const inv = involved(e); return !k || ids.some(id => inv.has(id)); }
+      if (/^[@＠]/.test(t)) { const k = t.slice(1); const ids = P.filter(p => p.name.includes(k)).map(p => p.id); const inv = involved(e); inv.add(e.by); return !k || ids.some(id => inv.has(id)); }
       const m = meta(e); return [m.title, m.sub, e.note, (CAT[e.cat] || {}).name, ...e.items.map(i => i.name)].join(' ').toLowerCase().includes(t.toLowerCase());
     })).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.at - a.at));
   }, [group, q, day]);
   const byDay = useMemo(() => { const m = new Map(); for (const e of list) { if (!m.has(e.date)) m.set(e.date, []); m.get(e.date).push(e); } return [...m]; }, [list]);
-  const held = Math.max(0, S.fundHeld[me]), b = S.balance[me] + held, even = Math.abs(b) < 100;
-  const todo = group.filter(e => e.by === me && openDisputes(e).length);
+  const fin = ctx.final;
+  // 旅途中：只看互相墊的錢（不含公費）；大清算後：看最終轉帳清單（含退公費）
+  const pairs = useMemo(() => pairsOf(group, me, RATE), [group, me]);
+  const finalTx = fin ? ctx.plan.filter(t => !t.paid && (t.from === me || t.to === me)) : [];
+  const lines = fin ? finalTx.map(t => (t.from === me ? [t.to, -t.amount * 100] : [t.from, t.amount * 100])) : Object.entries(pairs).filter(x => Math.abs(x[1]) >= 100);
+  const give = lines.filter(x => x[1] < 0).sort((a, b) => a[1] - b[1]), get = lines.filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+  const net = lines.reduce((a, x) => a + x[1], 0), even = Math.abs(net) < 100, held = Math.max(0, S.fundHeld[me]), fundLeft = S.fundPaid[me] - S.fundUsed[me];
+  const todo = group.filter(e => e.by === me && openDisputes(e).length), need = group.filter(e => needAck(e, me)).sort((a, b) => b.at - a.at);
   const daySum = es => {
-    const paid = {}, spent = {}; let tot = 0;
-    for (const e of es) { if (e.type !== 'expense') continue; const fx = effects(e, RATE); tot += fx.total; const k = e.fund ? 'fund' : e.payer; paid[k] = (paid[k] || 0) + fx.total; for (const id in fx.sharesC) spent[id] = (spent[id] || 0) + fx.sharesC[id]; }
-    return { tot, paid: Object.entries(paid).sort((a, b) => b[1] - a[1]), spent };
+    const paid = {}, spent = {}; let tot = 0; const mine = {};
+    for (const e of es) { for (const d of debts(e, RATE)) { if (e.type !== 'expense') continue; if (d.to === me) mine[d.from] = (mine[d.from] || 0) + d.cents; else if (d.from === me) mine[d.to] = (mine[d.to] || 0) - d.cents; }
+      if (e.type !== 'expense') continue; const fx = effects(e, RATE); tot += fx.total; if (e.fund) paid.fund = (paid.fund || 0) + fx.total; else for (const id in fx.paidC) paid[id] = (paid[id] || 0) + fx.paidC[id]; for (const id in fx.sharesC) spent[id] = (spent[id] || 0) + fx.sharesC[id]; }
+    return { tot, paid: Object.entries(paid).sort((a, b) => b[1] - a[1]), spent, mine: Object.entries(mine).filter(x => Math.abs(x[1]) >= 100) };
   };
+  const PairLine = ([id, v]) => html`<button class="pline" key=${id} onClick=${() => (fin ? ctx.go('settle') : ctx.open({ k: 'pair', id }))}><${Av} id=${id} size=${28} /><span class="grow ell">${nameOf(id)}</span><b class=${'num ' + (v > 0 ? 'plus' : 'minus')}>${money(Math.abs(v), cur)}</b></button>`;
+  const warn = ctx.store.cloud && (ctx.store.status !== 'online' || ctx.store.stuck);
   return html`<div class="page">
-    ${!ctx.store.cloud && html`<div class="banner">🔌 單機試用中：資料只存在這支手機。設定雲端後全員才會同步（見 README）。</div>`}
-    ${ctx.store.cloud && ctx.store.status !== 'online' && html`<div class="banner">📡 ${ctx.store.status === 'connecting' ? '連線中…' : '目前離線'}${ctx.store.pending ? `，有 ${ctx.store.pending} 筆等連上線後自動送出` : '，先照常記，連上線會自動同步'}</div>`}
-    <div class="hero"><div class="arch" dangerouslySetInnerHTML=${{ __html: ARCH }}></div><img class="masc" src=${even ? STK.coin : b > 0 ? STK.bag : STK.wallet} alt="" />
-      <div class="txt"><div class="hello">嗨，${nameOf(me)}</div>
-        <div class="state">${even ? '目前剛好打平' : b > 0 ? '大家還欠你' : '你還欠大家'}</div>
-        <div class="big" style=${even ? '' : `color:var(--${b > 0 ? 'plus' : 'minus'})`}>${money(even ? 0 : Math.abs(b), cur)}</div>
-        <div class="row wrap" style="gap:5px;margin-top:8px"><span class="chip">我的分攤 ${money(S.spent[me], cur)}</span><span class="chip">先墊 ${money(S.paid[me], cur)}</span>${held >= 100 && html`<span class="chip">👛 保管公費 ${money(held, cur)}</span>`}</div></div></div>
+    ${!ctx.store.cloud && html`<div class="banner">單機試用中：資料只存在這支手機。</div>`}
+    ${warn && html`<div class="banner">${ctx.store.error ? `${ctx.store.error}，${ctx.store.pending} 筆還沒送出，請截圖告訴柯騰` : ctx.store.status === 'connecting' ? '連線中…' : ctx.store.pending ? `網路不穩，有 ${ctx.store.pending} 筆等連上線後自動送出` : '目前離線，先照常記，連上線會自動同步'}</div>`}
+    ${fin && html`<button class="banner" style="width:100%;text-align:left" onClick=${() => ctx.go('settle')}>大清算進行中：下面是最終要轉的帳（含退公費）。到「結算」看全部 ›</button>`}
+
+    <div class="hero"><div class="arch" dangerouslySetInnerHTML=${{ __html: ARCH }}></div><img class="masc" src=${even ? STK.coin : net > 0 ? STK.bag : STK.wallet} alt="" />
+      <div class="txt"><div class="hello">${nameOf(me)}，${fin ? '最後要轉的帳' : '你跟大家互相墊的錢'}</div>
+        <div class="state">${even ? (fin ? '你已經全部結清' : '目前誰也不欠誰') : net > 0 ? '合計要收回' : '合計要給出'}</div>
+        <div class="big" style=${even ? '' : `color:var(--${net > 0 ? 'plus' : 'minus'})`}>${money(even ? 0 : Math.abs(net), cur)}</div>
+        ${!even && html`<div class="xs ink2">≈ ${money(Math.abs(net), other(cur))}</div>`}</div></div>
+    ${(give.length > 0 || get.length > 0) && html`<div class="card pairs">
+      ${give.length > 0 && html`<div><div class="ph minus">我要給</div>${give.slice(0, 4).map(PairLine)}</div>`}
+      ${get.length > 0 && html`<div><div class="ph plus">要給我</div>${get.slice(0, 4).map(PairLine)}</div>`}
+      ${(give.length > 4 || get.length > 4) && html`<button class="link" style="grid-column:1/-1;justify-self:center" onClick=${() => ctx.go('settle')}>看全部</button>`}</div>`}
+    ${!fin && (S.fundIn > 0 || held > 0) && html`<button class="card row fundline" onClick=${() => ctx.go('fund')}><span class="ico c-fund sm"><${Ico} n="fund" /></span><span class="grow sm">公費還剩 <b class="num">${money(S.fundIn - S.fundOut, cur)}</b>${S.fundDue[me] >= 100 ? html`<br /><b style="color:var(--plus)">公費要給我 ${money(S.fundDue[me], cur)}</b>，找 ${ctx.keeper && ctx.keeper !== me ? nameOf(ctx.keeper) : '管理人'} 領` : held >= 100 ? html`　·　我保管 <b class="num">${money(held, cur)}</b>` : fundLeft ? html`　·　我的份還有 <b class="num">${money(fundLeft, cur)}</b>` : ''}</span><span class="mute">›</span></button>`}
+
+    ${!group.length && html`<div class="card how"><div class="serif" style="font-size:16px;color:var(--navy)">三步驟，大家一起分帳</div>
+      <ol><li><b>誰結帳，誰記一筆。</b>按下面橘色的「記一筆」。</li><li><b>照著問：</b>買了什麼 → 誰有份 → 誰付錢。</li><li><b>其他人打開按「確認」。</b>不對就按「有異議」。</li></ol>
+      <button class="link" onClick=${() => ctx.open({ k: 'guide' })}>看完整說明</button></div>`}
+
     ${todo.length > 0 && html`<button class="card row" style="width:100%;margin-top:12px;text-align:left;background:var(--ember-soft);border-color:#F3D38F" onClick=${() => ctx.open({ k: 'detail', id: todo[0].id })}>
-      <img src=${STK.shock} alt="" style="width:52px" /><div class="grow"><b style="color:#8A6212">有 ${todo.length} 筆帳被提出異議</b><div class="sm" style="color:#9A7B3C">你是記錄人，點這裡看看要不要修改</div></div><span>›</span></button>`}
-    <div class="search">${I.search}<input placeholder="搜尋品名、分類，或打 @名字" value=${q} onInput=${e => setQ(e.target.value)} enterkeyhint="search" />${q && html`<button class="mute" onClick=${() => setQ('')}>清除</button>`}</div>
+      <img src=${STK.shock} alt="" style="width:52px" /><div class="grow"><b style="color:#8A6212">你記的帳有 ${todo.length} 筆被提出異議</b><div class="sm" style="color:#9A7B3C">點這裡回覆，看要不要修改</div></div><span>›</span></button>`}
+
+    ${need.length > 0 && html`<div class="sec"><div class="sec-h"><h2>等我確認<span class="en">${need.length} 筆</span></h2>${need.length > 1 && html`<button class="link" onClick=${() => ctx.confirm({ text: `${need.length} 筆都看過、沒問題了嗎？`, ok: '全部確認', img: STK.read, onOk: () => ctx.act.ackAll(need) })}>全部確認</button>`}</div>
+      ${need.slice(0, 3).map(e => { const m = meta(e), rp = Object.values(e.disputes).filter(d => d.by === me && d.status !== 'open').pop(); return html`<div class="ackcard" key=${e.id}><button class="row grow" style="text-align:left;min-width:0" onClick=${() => ctx.open({ k: 'detail', id: e.id })}><div class=${'ico ' + m.cls}><${Ico} n=${m.ic} /></div>
+        <div class="grow"><div class="row" style="gap:6px"><span class="t ell grow">${m.title}</span><b class="num" style="color:var(--navy);flex:none">${ctx.show(e)}</b></div>
+          <div class="s ell">${nameOf(e.by)} 記的${e.upd > e.at + 5000 ? html`<span class="tag">已修改</span>` : ''} · ${m.sub}</div>
+          <div class="s" style="color:var(--navy)">${myLine(e, me)}</div>
+          ${rp && html`<div class="s" style="color:#8A6212">${nameOf(e.by)} ${rp.status === 'accepted' ? '接受了你的異議' : '回覆：維持原樣'}${rp.reply ? `「${rp.reply}」` : ''}</div>`}</div></button>
+        <button class="btn sm2" onClick=${() => ctx.act.ack(e)}>✓ 沒錯</button></div>`; })}
+      ${need.length > 3 && html`<p class="xs ink2" style="text-align:center;margin-top:6px">還有 ${need.length - 3} 筆，在下面的清單裡有「待我確認」標記</p>`}</div>`}
+
+    ${group.length > 0 && html`<div class="search">${I.search}<input placeholder="搜尋店名、品項，或打 @名字" value=${q} onInput=${e => setQ(e.target.value)} enterkeyhint="search" />${q && html`<button class="mute" onClick=${() => setQ('')}>清除</button>`}</div>`}
     ${days.length > 1 && html`<div class="hscroll" style="margin-top:10px"><button class=${'daychip' + (!day ? ' on' : '')} onClick=${() => setDay('')}>全部</button>
       ${days.map(d => html`<button key=${d} class=${'daychip' + (day === d ? ' on' : '')} onClick=${() => setDay(day === d ? '' : d)}>${dayLabel(d).md} ${dayLabel(d).w}</button>`)}</div>`}
-    ${!group.length ? html`<div class="empty" style="margin-top:20px"><img src=${STK.sleep} alt="" /><b>帳本還是空的</b>按下面那顆橘色拱心石，記下第一筆</div>`
+    ${!group.length ? html`<div class="empty"><img src=${STK.sleep} alt="" /><b>還沒有任何一筆帳</b>誰先結帳，誰來記第一筆</div>`
       : !list.length ? html`<div class="empty"><img src=${STK.think} alt="" /><b>找不到符合的帳</b>換個關鍵字試試</div>`
       : byDay.map(([d, es]) => { const ds = sumOpen === d ? daySum(es) : null, tot = es.reduce((a, e) => a + (e.type === 'expense' ? effects(e, RATE).total : 0), 0);
-        return html`<div key=${d}><div class="dayhead"><span class="d">${dayLabel(d).md}</span><span class="w">${dayLabel(d).w}${d === today() ? ' · 今天' : ''}</span><span class="tot num">${money(tot, cur)}</span><button class="daybtn" onClick=${() => setSumOpen(sumOpen === d ? '' : d)}>${sumOpen === d ? '收合' : '日結'}</button></div>
-          ${ds && html`<div class="daysum"><div class="kv"><b class="serif">這天一共花了</b><b class="num">${money(ds.tot, cur)}</b></div><div class="kv"><span>我這天的分攤</span><b class="num">${money(ds.spent[me] || 0, cur)}</b></div>
-            <div style="border-top:1px dashed var(--sand);margin:6px 0 4px"></div><div class="xs mute" style="margin-bottom:2px">誰先付了多少</div>
-            ${ds.paid.map(([id, v]) => html`<div class="kv" key=${id}><${Who} id=${id} /><span class="num">${money(v, cur)}</span></div>`)}
-            <div style="border-top:1px dashed var(--sand);margin:6px 0 4px"></div><div class="xs mute" style="margin-bottom:2px">每個人這天的分攤</div>
-            ${ordered(Object.keys(ds.spent)).map(id => html`<div class="kv" key=${id}><${Who} id=${id} /><span class="num">${money(ds.spent[id], cur)}</span></div>`)}</div>`}
+        return html`<div key=${d}><div class="dayhead"><span class="d">${dayLabel(d).md}</span><span class="w">${dayLabel(d).w}${d === today() ? ' · 今天' : ''}</span><span class="tot num">共 ${money(tot, cur)}</span><button class="daybtn" onClick=${() => setSumOpen(sumOpen === d ? '' : d)}>${sumOpen === d ? '收合' : '當日小計'}</button></div>
+          ${ds && html`<div class="daysum"><div class="kv"><b class="serif">這天大家一共花了</b><b class="num">${money(ds.tot, cur)}</b></div><div class="kv"><span>其中我的份</span><b class="num">${money(ds.spent[me] || 0, cur)}</b></div>
+            ${ds.mine.length > 0 && html`<div style="border-top:1px dashed var(--sand);margin:6px 0 4px"></div><div class="xs ink2" style="margin-bottom:2px">這天的帳讓我…</div>
+              ${ds.mine.map(([id, v]) => html`<div class="kv" key=${id}><span>${v > 0 ? `要跟 ${nameOf(id)} 收` : `要給 ${nameOf(id)}`}</span><b class=${'num ' + (v > 0 ? 'plus' : 'minus')}>${money(Math.abs(v), cur)}</b></div>`)}`}
+            <details><summary>誰掏了多少錢、每個人該負擔多少</summary>
+            ${ds.paid.map(([id, v]) => html`<div class="kv" key=${id}><span class="who"><${Av} id=${id} />${nameOf(id)} 付了</span><span class="num">${money(v, cur)}</span></div>`)}
+            <div style="border-top:1px dashed var(--sand);margin:6px 0 4px"></div>
+            ${ordered(Object.keys(ds.spent)).map(id => html`<div class="kv" key=${id}><span class="who"><${Av} id=${id} />${nameOf(id)} 的份</span><span class="num">${money(ds.spent[id], cur)}</span></div>`)}</details></div>`}
           <div class="list">${es.map(e => html`<${EntryRow} e=${e} ctx=${ctx} key=${e.id} />`)}</div></div>`; })}
   </div>`;
 }
 
 // ───────── 分頁：公費 ─────────
 function FundTab({ ctx }) {
-  const { S, cur, all } = ctx;
-  const hist = all.filter(e => !e.deleted && (e.type === 'fundIn' || (e.type === 'expense' && e.fund))).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.at - a.at));
-  const left = S.fundIn - S.fundOut, holders = IDS.filter(id => Math.abs(S.fundHeld[id]) >= 1), members = IDS.filter(id => S.fundPaid[id] || S.fundUsed[id]);
+  const { S, cur, all, me } = ctx;
+  const live = all.filter(e => !e.deleted && isGroup(e));
+  const hist = live.filter(e => e.type === 'fundIn' || (e.type === 'expense' && e.fund)).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.at - a.at));
+  const left = S.fundIn - S.fundOut, cash = IDS.reduce((a, id) => a + S.fundHeld[id], 0), keepers = IDS.filter(id => S.fundHeld[id] >= 100), members = IDS.filter(id => S.fundPaid[id] || S.fundUsed[id]);
+  const pending = []; for (const e of live) if (e.type === 'expense' && e.fund) { const fx = effects(e, RATE); for (const id of Object.keys(fx.dueC)) pending.push({ e, id, cents: fx.dueC[id] }); }
+  const unpaid = live.filter(e => e.type === 'fundIn').flatMap(e => e.expect.filter(id => !e.shares[id]).map(id => ({ e, id })));
+  const same = members.length > 1 && members.every(id => S.fundPaid[id] === S.fundPaid[members[0]] && S.fundUsed[id] === S.fundUsed[members[0]]);
   return html`<div class="page">
-    <div class="card"><div class="fundhero"><img src=${STK.piggy} alt="" /><div><div class="sm ink2">公費還剩</div><div class="big" style=${left < 0 ? 'color:var(--minus)' : ''}>${money(left, cur)}</div><div class="xs mute">≈ ${money(left, other(cur))}</div></div></div>
-      <div class="stat3" style="margin-top:10px"><div><b>${money(S.fundIn, cur)}</b><span>總共收了</span></div><div><b>${money(S.fundOut, cur)}</b><span>已經花掉</span></div><div><b>${hist.length}</b><span>筆紀錄</span></div></div>
-      <div class="two" style="margin-top:12px"><button class="btn ghost" onClick=${() => ctx.open({ k: 'fundIn' })}>＋ 收公費</button><button class="btn" onClick=${() => ctx.open({ k: 'add', preset: { fund: true } })}>公費支出</button></div></div>
-    ${holders.length > 0 && html`<div class="sec"><div class="sec-h"><h2>錢在誰那裡<span class="en">Keepers</span></h2></div><div class="card">${holders.map(id => html`<div class="kv" key=${id}><${Who} id=${id} /><b class=${'num' + (S.fundHeld[id] < 0 ? ' minus' : '')}>${S.fundHeld[id] < 0 ? '先墊 ' : ''}${money(Math.abs(S.fundHeld[id]), cur)}</b></div>`)}</div></div>`}
-    ${members.length > 0 && html`<div class="sec"><div class="sec-h"><h2>每個人的公費<span class="en">Members</span></h2><span class="xs mute">繳了 − 用掉 ＝ 可退</span></div>
-      <div class="card">${members.map(id => { const v = S.fundPaid[id] - S.fundUsed[id]; return html`<div class="kv" key=${id}><${Who} id=${id} /><span class="xs mute" style="margin-left:auto">${money(S.fundPaid[id], cur)} − ${money(S.fundUsed[id], cur)}</span><b class=${'num ' + (v < 0 ? 'minus' : 'plus')} style="min-width:74px;text-align:right">${money(v, cur)}</b></div>`; })}</div>
-      <p class="xs mute" style="margin:6px 4px 0">剩下的公費會自動併進「結算」，不用另外算。</p></div>`}
+    <div class="card fundcard"><div class="fundhero"><img src=${STK.piggy} alt="" /><div><div class="sm ink2">公費池還能用</div><div class="big" style=${left < 0 ? 'color:var(--minus)' : ''}>${money(left, cur)}</div><div class="xs ink2">≈ ${money(left, other(cur))}${ctx.keeper ? `　·　${nameOf(ctx.keeper)} 保管` : ''}</div></div></div>
+      <div class="stat3" style="margin-top:12px"><div><b>${money(S.fundIn, cur)}</b><span>已收進來</span></div><div><b>${money(S.fundOut, cur)}</b><span>已花掉</span></div><div><b>${money(cash, cur)}</b><span>管理人手上現金</span></div></div>
+      ${ctx.final && html`<div class="note">大清算進行中：剩下的公費已經算進「結算」的最終轉帳清單。</div>`}
+      <div class="two" style="margin-top:12px"><button class="btn ghost" onClick=${() => ctx.open({ k: 'fundIn' })}>發起收公費</button><button class="btn" onClick=${() => ctx.open({ k: 'fundOut' })}>公費支出・請款</button></div></div>
+
+    ${!hist.length && html`<div class="card how"><div class="serif" style="font-size:16px;color:var(--navy)">公費怎麼用</div>
+      <ol><li><b>發起收公費：</b>決定每人繳多少、交給誰保管，誰繳了就打勾。</li><li><b>全員的花費用公費：</b>門票、分搭計程車、一起煮飯。先墊錢的人來這裡「請款」。</li><li><b>找管理人領錢：</b>管理人把錢給他，按「已發款」。</li></ol></div>`}
+
+    ${pending.length > 0 && html`<div class="sec"><div class="sec-h"><h2>等管理人發款<span class="en">${pending.length} 筆</span></h2></div>
+      <div class="list">${pending.map(({ e, id, cents }) => html`<div class="item" key=${e.id + id}><${Av} id=${id} size=${40} /><button class="grow" style="text-align:left;min-width:0" onClick=${() => ctx.open({ k: 'detail', id: e.id })}><div class="t ell">${nameOf(id)} 先墊${id === me ? html`<span class="tag ok">我</span>` : ''}</div><div class="s ell">${meta(e).title} · ${dayLabel(e.date).md}</div></button>
+        <div class="amt"><b>${money(cents, cur)}</b></div><button class="btn sm2" onClick=${() => ctx.confirm({ text: `公費管理人已經把 ${money(cents, 'JPY')}（≈ ${money(cents, 'TWD')}）交給 ${nameOf(id)} 了嗎？`, ok: '已發款', img: STK.coin, onOk: () => ctx.act.reimburse(e, id, cents) })}>已發款</button></div>`)}</div></div>`}
+
+    ${unpaid.length > 0 && html`<div class="sec"><div class="sec-h"><h2>還沒繳公費<span class="en">${unpaid.length} 人次</span></h2></div>
+      <div class="card"><div class="row wrap" style="gap:8px 12px">${unpaid.slice(0, 24).map(({ e, id }) => html`<button class="who" key=${e.id + id} onClick=${() => ctx.open({ k: 'detail', id: e.id })}><${Av} id=${id} />${nameOf(id)}</button>`)}</div>
+        <p class="xs ink2" style="margin-top:8px">收到錢之後，點進那次「收公費」幫他打勾。</p></div></div>`}
+
     <div class="sec"><div class="sec-h"><h2>收支紀錄<span class="en">History</span></h2></div>
-      ${hist.length ? html`<div class="list">${hist.map(e => html`<${EntryRow} e=${e} ctx=${ctx} key=${e.id} />`)}</div>` : html`<div class="empty"><img src=${STK.look} alt="" /><b>還沒有公費紀錄</b>先按「收公費」，把大家繳的錢記下來</div>`}</div>
+      ${hist.length ? html`<div class="list">${hist.map(e => html`<${EntryRow} e=${e} ctx=${ctx} key=${e.id} />`)}</div>` : html`<div class="empty"><img src=${STK.look} alt="" /><b>還沒有公費紀錄</b>先按「發起收公費」</div>`}</div>
+    ${members.length > 0 && html`<div class="sec"><div class="sec-h"><h2>每個人的公費<span class="en">Members</span></h2><span class="xs ink2">繳了 − 用掉 ＝ 剩下</span></div>
+      ${same ? html`<div class="card"><div class="kv"><span>${members.length} 人都一樣</span><span class="xs ink2" style="margin-left:auto">${money(S.fundPaid[members[0]], cur)} − ${money(S.fundUsed[members[0]], cur)}</span><b class="num plus" style="min-width:84px;text-align:right">${money(S.fundPaid[members[0]] - S.fundUsed[members[0]], cur)}</b></div></div>`
+        : html`<div class="card">${members.map(id => { const v = S.fundPaid[id] - S.fundUsed[id]; return html`<div class="kv" key=${id}><${Who} id=${id} /><span class="xs ink2" style="margin-left:auto">${money(S.fundPaid[id], cur)} − ${money(S.fundUsed[id], cur)}</span><b class=${'num ' + (v < 0 ? 'minus' : 'plus')} style="min-width:84px;text-align:right">${money(v, cur)}</b></div>`; })}</div>`}
+      <p class="xs ink2" style="margin:6px 4px 0">沒花完的公費，回國前按「大清算」時會自動退給每個人。</p></div>`}
   </div>`;
+}
+
+// ───────── 我跟某個人之間的帳 ─────────
+function PairSheet({ ctx, id, onClose }) {
+  const { me, cur, all } = ctx;
+  const rows = all.filter(e => !e.deleted).map(e => [e, debts(e, RATE).reduce((a, d) => a + (d.to === me && d.from === id ? d.cents : d.from === me && d.to === id ? -d.cents : 0), 0)]).filter(x => x[1]).sort((a, b) => (a[0].date < b[0].date ? 1 : a[0].date > b[0].date ? -1 : b[0].at - a[0].at));
+  const net = rows.reduce((a, x) => a + x[1], 0), even = Math.abs(net) < 100;
+  return html`<${Sheet} title=${`我和 ${nameOf(id)}`} onClose=${onClose} full
+    footer=${!even && !ctx.final && html`<button class="btn" onClick=${() => ctx.open({ k: 'transfer', preset: net > 0 ? { from: id, to: me, amount: Math.round(net / 100) } : { from: me, to: id, amount: Math.round(-net / 100) } })}>${net > 0 ? `${nameOf(id)} 還我了，登記一下` : `我還 ${nameOf(id)} 了，登記一下`}</button>`}>
+    <div class="dhead"><div class="row" style="justify-content:center;gap:14px"><${Av} id=${net >= 0 ? id : me} size=${52} /><span class="ink2" style="font-size:22px">→</span><${Av} id=${net >= 0 ? me : id} size=${52} /></div>
+      <h3 style="margin-top:8px">${even ? '我們兩個打平了' : net > 0 ? `${nameOf(id)} 要給我` : `我要給 ${nameOf(id)}`}</h3>${!even && html`<div class="big" style=${`color:var(--${net > 0 ? 'plus' : 'minus'})`}>${money(Math.abs(net), cur)}</div><div class="sm ink2">≈ ${money(Math.abs(net), other(cur))}</div>`}
+      <div class="xs ink2" style="margin-top:4px">只算我們兩人之間互相墊的錢，不含公費</div></div>
+    <div class="sec-h"><h2>這個數字怎麼來的</h2><span class="sm ink2">${rows.length} 筆</span></div>
+    ${rows.length ? html`<div class="list">${rows.map(([e, v]) => { const m = meta(e); return html`<button class="item" key=${e.id} onClick=${() => ctx.open({ k: 'detail', id: e.id })}><div class=${'ico ' + m.cls}><${Ico} n=${m.ic} /></div>
+      <div class="grow"><div class="t ell">${m.title}</div><div class="s ell">${dayLabel(e.date).md} · ${e.type === 'transfer' ? m.sub : v > 0 ? `我幫 ${nameOf(id)} 付的` : `${nameOf(id)} 幫我付的`}</div></div>
+      <div class="amt"><b class=${v > 0 ? 'plus' : 'minus'}>${v > 0 ? '+' : '−'}${money(Math.abs(v), cur)}</b><span>${v > 0 ? '他欠我' : '我欠他'}</span></div></button>`; })}</div>` : html`<div class="empty"><img src=${STK.cheer} alt="" />我們之間沒有互相墊錢</div>`}
+  <//>`;
 }
 
 // ───────── 分頁：結算 ─────────
 function SettleTab({ ctx }) {
-  const { S, me, cur } = ctx;
+  const { S, me, cur, all } = ctx;
+  const fin = ctx.final, live = useMemo(() => all.filter(e => !e.deleted), [all]);
+  const [more, setMore] = useState(false);
   const { rounded, transfers } = useMemo(() => settle(S.balance), [S]);
-  const mx = Math.max(1, ...IDS.map(id => Math.abs(rounded[id])));
-  const rows = IDS.map(id => [id, rounded[id]]).sort((a, b) => b[1] - a[1]);
-  const amt = v => money(v * 100, cur);
+  const pairs = useMemo(() => Object.entries(pairsOf(live, me, RATE)).filter(x => Math.abs(x[1]) >= 100).sort((a, b) => a[1] - b[1]), [live, me]);
+  const everyone = useMemo(() => allPairs(live, RATE).filter(x => x.cents >= 100), [live]);
+  const priv = useMemo(() => { const o = Object.fromEntries(IDS.map(id => [id, 0])); for (const d of allPairs(live, RATE)) { o[d.to] += d.cents; o[d.from] -= d.cents; } return o; }, [live]);
+  const bal = fin ? Object.fromEntries(IDS.map(id => [id, rounded[id] * 100])) : priv;
+  const mx = Math.max(1, ...IDS.map(id => Math.abs(bal[id])));
+  const rows = IDS.map(id => [id, bal[id]]).filter(x => fin || Math.abs(x[1]) >= 100).sort((a, b) => b[1] - a[1]);
+  const fundLeft = S.fundIn - S.fundOut, keepers = IDS.filter(id => S.fundHeld[id] >= 100);
   const copy = async () => {
-    const lines = [`【${CONFIG.appName}】${CONFIG.tripName} 轉帳清單`, ...transfers.map(t => `・${nameOf(t.from)} → ${nameOf(t.to)}　NT$${fmt(t.amount)}（≈ ¥${fmt(t.amount / RATE)}）`), `匯率：¥100 = NT$${(RATE * 100).toFixed(2)}（${CONFIG.rateDate}）`].join('\n');
+    const lines = [`【${CONFIG.appName}】最終轉帳清單`, ...ctx.plan.map(t => `・${nameOf(t.from)} → ${nameOf(t.to)}　¥${fmt(t.amount)}（≈ NT$${fmt(t.amount * RATE)}）${t.paid ? '　已付' : ''}`), `匯率：¥100 = NT$${(RATE * 100).toFixed(2)}（${CONFIG.rateDate}）`].join('\n');
     try { await navigator.clipboard.writeText(lines); ctx.toast('已複製，貼到 LINE 群組吧', STK.yay); } catch { ctx.confirm({ text: lines, ok: '好', img: STK.read }); }
   };
-  const mine = transfers.filter(t => t.from === me || t.to === me), rest = transfers.filter(t => t.from !== me && t.to !== me);
-  const Tx = t => html`<div class=${'tx' + (t.from === me || t.to === me ? ' mine' : '')} key=${t.from + t.to}>
+  const plan = ctx.plan, todo = plan.filter(t => !t.paid);
+  const mine = plan.filter(t => t.from === me || t.to === me), rest = plan.filter(t => t.from !== me && t.to !== me);
+  const Tx = t => html`<div class=${'tx' + (t.from === me || t.to === me ? ' mine' : '') + (t.paid ? ' paid' : '')} key=${t.id}>
     <${Av} id=${t.from} /><span class="arr">→</span><${Av} id=${t.to} /><div class="names"><b>${nameOf(t.from)}</b> 給<br /><b>${nameOf(t.to)}</b></div>
-    <div class="v">${amt(t.amount)}<div class="xs mute" style="font-family:var(--sans);font-weight:400">≈ ${money(t.amount * 100, other(cur))}</div></div>
-    <button class="mini" onClick=${() => ctx.confirm({ text: `${nameOf(t.from)} 已經把 NT$${fmt(t.amount)} 給 ${nameOf(t.to)} 了嗎？\n按下後會記成一筆「清算付款」。`, ok: '已付清', img: STK.coin,
-      onOk: () => { ctx.act.saveEntry({ id: newId(), type: 'transfer', at: Date.now(), by: me, upd: Date.now(), title: '清算付款', from: t.from, to: t.to, currency: 'TWD', amount: t.amount, date: today(), settle: true }); ctx.toast('收到，帳清了一筆', STK.cheer); } })}>已付</button></div>`;
-  return html`<div class="page">
+    <div class="v">${money(t.amount * 100, cur)}<div class="xs ink2" style="font-family:var(--sans);font-weight:400">≈ ${money(t.amount * 100, other(cur))}</div></div>
+    ${t.paid ? html`<span class="tag ok">已付</span>` : html`<button class="mini" onClick=${() => ctx.confirm({ text: `${nameOf(t.from)} 已經把 ¥${fmt(t.amount)}（≈ NT$${fmt(t.amount * RATE)}）給 ${nameOf(t.to)} 了嗎？`, ok: '已付清', img: STK.coin, onOk: () => ctx.act.paySettle(t) })}>已付</button>`}</div>`;
+
+  if (fin) return html`<div class="page">
     <div class="card" style="text-align:center;background:var(--lime);border-color:var(--lime)">
-      <img src=${transfers.length ? STK.calc : STK.cheer} alt="" style="width:120px;margin:0 auto" />
-      <div class="serif" style="font-size:18px;color:var(--navy)">${transfers.length ? `只要 ${transfers.length} 筆轉帳，全部結清` : S.count ? '全部結清了，大家都是好朋友' : '還沒有帳可以算'}</div>
-      <div class="sm ink2" style="margin:2px 0 12px">已經幫大家抵銷互欠，算出最少筆數</div>
-      <button class="btn warm" onClick=${() => { ctx.act.pressSettle(); ctx.open({ k: 'reveal' }); }}>🎉 大清算・看傲人成績</button></div>
-    ${transfers.length > 0 && html`<div class="sec"><div class="sec-h"><h2>誰要給誰<span class="en">Transfers</span></h2><button class="link" onClick=${copy}>複製到 LINE</button></div>
-      <div class="card">${[...mine, ...rest].map(Tx)}</div></div>`}
-    <div class="sec"><div class="sec-h"><h2>每個人的餘額<span class="en">Balances</span></h2><span class="xs mute">綠＝該收　紅＝該付出</span></div>
-      <div class="card">${rows.map(([id, v]) => html`<div class="bal" key=${id}><${Av} id=${id} /><div class="grow"><div class="sm">${nameOf(id)}${id === me ? html`<span class="tag ok">我</span>` : ''}${S.fundHeld[id] >= 100 ? html`<span class="tag">含保管公費 ${money(S.fundHeld[id], cur)}</span>` : ''}</div>
+      <img src=${todo.length ? STK.calc : STK.cheer} alt="" style="width:110px;margin:0 auto" />
+      <div class="serif" style="font-size:18px;color:var(--navy)">${todo.length ? `大清算：還有 ${todo.length} 筆轉帳要付` : plan.length ? '全部結清了，大家都是好朋友' : '大家本來就互不相欠'}</div>
+      <div class="sm ink2" style="margin:2px 0 12px">互相墊的錢和沒花完的公費，已經全部一起抵銷</div>
+      <button class="btn warm" onClick=${() => ctx.open({ k: 'reveal' })}>看傲人成績</button></div>
+    ${ctx.stale && html`<div class="note warn" style="margin-top:12px">清單定案之後，帳本又有新增或修改。<button class="link" onClick=${() => ctx.confirm({ text: '要依照現在的帳重新計算轉帳清單嗎？\n已經按「已付」的錢會算進去，不用重付。', ok: '重新計算', img: STK.calc, onOk: () => ctx.act.setFinal(true) })}>重新計算清單</button></div>`}
+    ${plan.length > 0 && html`<div class="sec"><div class="sec-h"><h2>照這張轉就結清<span class="en">${plan.length - todo.length} / ${plan.length} 已付</span></h2><button class="link" onClick=${copy}>複製到 LINE</button></div>
+      <div class="card">${[...mine, ...rest].map(Tx)}</div><p class="xs ink2" style="margin:6px 4px 0">這張清單在按下大清算時就定案了，付一筆不會影響其他人的金額。</p></div>`}
+    <div class="sec"><div class="sec-h"><h2>全員餘額<span class="en">含公費</span></h2><span class="xs ink2">綠＝該收　紅＝該付</span></div>
+      <div class="card">${rows.map(([id, v]) => html`<div class="bal" key=${id}><${Av} id=${id} /><div class="grow"><div class="sm">${nameOf(id)}${id === me ? html`<span class="tag ok">我</span>` : ''}${S.fundHeld[id] >= 100 ? html`<span class="tag">手上有公費要退</span>` : ''}</div>
         <div class="bar"><i style=${`${v >= 0 ? 'left:50%' : 'right:50%'};width:${(Math.abs(v) / mx) * 50}%;background:var(--${v >= 0 ? 'plus' : 'minus'})`}></i></div></div>
-        <div class=${'v ' + (v > 0 ? 'plus' : v < 0 ? 'minus' : 'mute')}>${v > 0 ? '+' : ''}${v === 0 ? '打平' : amt(v)}</div></div>`)}</div></div>
-    <button class="btn ghost" style="margin-top:14px" onClick=${() => ctx.open({ k: 'transfer' })}>登記私下轉帳／借還款（選填）</button>
+        <div class=${'v ' + (v > 0 ? 'plus' : v < 0 ? 'minus' : 'ink2')}>${v > 0 ? '+' : ''}${v === 0 ? '結清' : money(v, cur)}</div></div>`)}</div></div>
+    ${live.some(e => e.type === 'transfer' && e.settle) ? html`<p class="xs ink2" style="text-align:center;margin-top:14px">已經有人付款了。還有帳要補的話直接記，這張清單會自動重算。</p>`
+      : html`<button class="btn ghost" style="margin-top:14px" onClick=${() => ctx.confirm({ text: '還要繼續玩、繼續記帳嗎？\n切回旅途中模式後，首頁會改回顯示互相墊的錢。', ok: '回到旅途中', img: STK.go, onOk: () => ctx.act.setFinal(false) })}>還沒玩完？回到旅途中</button>`}
+  </div>`;
+
+  return html`<div class="page">
+    <div class="sec" style="margin-top:4px"><div class="sec-h"><h2>我跟每個人<span class="en">互相墊的錢</span></h2><span class="xs ink2">不含公費</span></div>
+      ${pairs.length ? html`<div class="list">${pairs.map(([id, v]) => html`<button class="item" key=${id} onClick=${() => ctx.open({ k: 'pair', id })}><${Av} id=${id} size=${40} /><div class="grow"><div class="t">${v > 0 ? `${nameOf(id)} 要給我` : `我要給 ${nameOf(id)}`}</div><div class="s">點開看是哪幾筆、登記還款</div></div><div class="amt"><b class=${v > 0 ? 'plus' : 'minus'}>${money(Math.abs(v), cur)}</b><span>≈ ${money(Math.abs(v), other(cur))}</span></div><span class="ink2">›</span></button>`)}</div>`
+        : html`<div class="card row"><img src=${STK.cheer} alt="" style="width:76px" /><div class="sm ink2">${S.count ? '目前你跟其他人互不相欠。' : '還沒有帳。有人幫別人先付錢之後，這裡會列出誰要給誰。'}</div></div>`}</div>
+    ${everyone.length > 0 && html`<div class="sec"><div class="sec-h"><h2>全團誰要給誰<span class="en">${everyone.length} 組</span></h2></div>
+      <div class="card">${(more ? everyone : everyone.slice(0, 6)).map(d => html`<div class=${'tx' + (d.from === me || d.to === me ? ' mine' : '')} key=${d.from + d.to}><${Av} id=${d.from} /><span class="arr">→</span><${Av} id=${d.to} /><div class="names"><b>${nameOf(d.from)}</b> 給<br /><b>${nameOf(d.to)}</b></div><div class="v">${money(d.cents, cur)}</div></div>`)}
+        ${everyone.length > 6 && html`<button class="btn ghost sm2" style="width:100%;margin-top:8px" onClick=${() => setMore(!more)}>${more ? '收合' : `看全部 ${everyone.length} 組`}</button>`}</div></div>`}
+    ${(S.fundIn > 0) && html`<div class="sec"><div class="sec-h"><h2>公費<span class="en">回國前才退</span></h2></div>
+      <button class="card row" style="width:100%;text-align:left" onClick=${() => ctx.go('fund')}><span class="ico c-fund"><${Ico} n="fund" /></span><div class="grow"><div class="t" style="font-weight:600;color:var(--navy)">還剩 ${money(fundLeft, cur)}</div><div class="s sm ink2">${keepers.length ? `由 ${keepers.map(nameOf).join('、')} 保管` : ''}，沒花完的大清算時會退給大家</div></div><span class="ink2">›</span></button></div>`}
+    <div class="card" style="text-align:center;background:var(--lime);border-color:var(--lime);margin-top:20px">
+      <img src=${STK.calc} alt="" style="width:100px;margin:0 auto" />
+      <div class="serif" style="font-size:17px;color:var(--navy)">回國前最後一步：大清算</div>
+      <div class="sm ink2" style="margin:2px 0 12px">把互相墊的錢和沒花完的公費一次抵銷，算出全團最少筆數的轉帳清單</div>
+      <button class="btn warm" disabled=${!S.count} onClick=${() => ctx.confirm({ text: '要開始大清算嗎？\n之後首頁和結算頁會改成顯示「最終轉帳清單」（含退公費）。行程還沒結束的話可以隨時切回來。', ok: '開始大清算', img: STK.rich, onOk: () => { ctx.act.setFinal(true); ctx.open({ k: 'reveal' }); } })}>開始大清算</button></div>
+    <button class="btn ghost" style="margin-top:12px" onClick=${() => ctx.open({ k: 'transfer' })}>有人先還錢了？登記還款</button>
   </div>`;
 }
+
+// ───────── 使用說明 ─────────
+const GuideSheet = ({ onClose }) => html`<${Sheet} title="怎麼分帳" onClose=${onClose} full footer=${html`<button class="btn" onClick=${onClose}>知道了，開始記</button>`}>
+  <div style="text-align:center"><img src=${STK.read} alt="" style="width:130px;margin:0 auto" /></div>
+  ${[['1', '誰結帳，誰記', '在櫃檯掏錢（或刷卡）的那個人負責記一筆，這樣不會重複。忘了記也沒關係，任何人都能代記，系統遇到同天同金額會提醒。'],
+    ['2', '照著三個問題填', '① 買了什麼、多少錢　② 誰有份　③ 誰付錢。\n付錢有三種：一個人先付全部／分開付（A 幫 B、C 先出，其他人各付各的）／用公費付。'],
+    ['3', '其他人按「確認」', '跟你有關的帳會出現在首頁「等我確認」。沒錯就按確認；不對就按「有異議」寫原因，由記錄人修改。'],
+    ['4', '公費另外算', '「收公費」記誰繳了多少、誰保管；「公費支出」記花在哪。沒花完的會在大清算時自動退回。'],
+    ['5', '回國前按「大清算」', '系統把所有互欠、公費一起抵銷，算出最少筆數的轉帳清單，可以直接複製到 LINE。']].map(([n, t, s]) => html`<div class="gstep" key=${n}><i>${n}</i><div><b>${t}</b><p>${s}</p></div></div>`)}
+  <div class="note">所有金額都用日幣記；右上角可以隨時切換成台幣看換算。個人自己的花費（不用分的）可以記在「我的」最下面。</div>
+<//>`;
 
 // ───────── 分頁：我的 ─────────
 function MeTab({ ctx }) {
   const { S, me, cur, all } = ctx;
   const mineP = all.filter(e => e.type === 'personal' && e.owner === me && !e.deleted).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.at - a.at));
-  const cats = CATS.map(c => [c.icon + ' ' + c.name, (S.spentByCat[me][c.id] || 0) + (S.personalByCat[me][c.id] || 0)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+  const todos = all.filter(e => e.type === 'todo' && e.owner === me && !e.deleted).sort((a, b) => (!!a.done - !!b.done) || b.at - a.at);
+  const [td, setTd] = useState('');
+  const addTodo = () => { const t = td.trim(); if (!t) return; ctx.act.saveEntry({ id: newId(), type: 'todo', owner: me, by: me, at: Date.now(), upd: Date.now(), text: t.slice(0, 120) }); setTd(''); };
+  const cats = CATS.map(c => [c.name, (S.spentByCat[me][c.id] || 0) + (S.personalByCat[me][c.id] || 0)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
   return html`<div class="page">
     <div class="card row"><${Av} id=${me} size=${64} /><div class="grow"><div class="serif" style="font-size:20px;color:var(--navy)">${nameOf(me)}</div><div class="sm mute">記了 ${S.recorded[me]} 筆帳</div></div>
       <button class="mini" onClick=${() => ctx.open({ k: 'who' })}>換人</button></div>
     <div class="card"><div class="row"><img src=${STK.chart} alt="" style="width:84px;margin:-4px 0" /><div><div class="sm ink2">我這趟的旅費</div><div class="num" style="font-size:26px;font-weight:700;color:var(--navy)">${money(S.spent[me] + S.personal[me], cur)}</div><div class="xs mute">≈ ${money(S.spent[me] + S.personal[me], other(cur))}</div></div></div>
       <div class="stat3" style="margin-top:10px"><div><b>${money(S.spent[me], cur)}</b><span>團體分攤</span></div><div><b>${money(S.personal[me], cur)}</b><span>個人花費</span></div><div><b>${money(S.paid[me], cur)}</b><span>先墊出去</span></div></div>
       ${cats.length > 0 && html`<div style="margin-top:14px"><${Bars} rows=${cats} cur=${cur} /></div>`}</div>
-    <div class="sec"><div class="sec-h"><h2>個人記帳<span class="en">Just me</span></h2><button class="link" onClick=${() => ctx.open({ k: 'personal' })}>＋ 記一筆</button></div>
+    <div class="sec"><div class="sec-h"><h2>代辦清單<span class="en">幫誰買什麼、別忘了的事</span></h2>${todos.some(t => t.done) && html`<button class="link" onClick=${() => ctx.act.clearTodos(todos.filter(t => t.done))}>清掉已完成</button>`}</div>
+      <div class="card todo"><form class="row" onSubmit=${e => { e.preventDefault(); addTodo(); }}><input class="fld" placeholder="例如：幫婆婆買錢包" maxlength="120" value=${td} onInput=${e => setTd(e.target.value)} enterkeyhint="done" /><button class="btn sm2" disabled=${!td.trim()}>加入</button></form>
+        ${todos.map(t => html`<div class=${'trow' + (t.done ? ' done' : '')} key=${t.id}><button type="button" class="tck" aria-label=${t.done ? '標成未完成' : '標成完成'} aria-pressed=${!!t.done} onClick=${() => ctx.act.toggleTodo(t)}>${t.done && html`<${Ico} n="check" />`}</button><span class="grow">${t.text}</span><button type="button" class="x" aria-label="刪除" onClick=${() => ctx.act.removeEntry(t)}>×</button></div>`)}
+        ${!todos.length && html`<p class="xs ink2" style="margin-top:10px">只有自己用的小清單，出門前、逛街時隨手記。</p>`}</div></div>
+    <div class="sec"><div class="sec-h"><h2>個人記帳<span class="en">不用分的自己花費</span></h2><button class="link" onClick=${() => ctx.open({ k: 'personal' })}>＋ 記個人花費</button></div>
       ${mineP.length ? html`<div class="list">${mineP.map(e => html`<${EntryRow} e=${e} ctx=${ctx} key=${e.id} />`)}</div>`
-        : html`<div class="card row"><img src=${STK.shop} alt="" style="width:86px" /><div class="sm ink2">自己買的藥妝、伴手禮記在這裡。<br />只有你看得到，不會算進團體帳。</div></div>`}</div>
+        : html`<div class="card row"><img src=${STK.shop} alt="" style="width:86px" /><div class="sm ink2">自己買的藥妝、伴手禮記在這裡。<br />不用跟別人分的花費，不會算進大家的分帳。</div></div>`}</div>
     <div class="sec"><div class="list">
-      <button class="item" onClick=${() => ctx.open({ k: 'activity' })}><div class="ico">🐾</div><div class="grow"><div class="t">活動紀錄</div><div class="s">誰新增、修改、刪除了什麼</div></div><span class="mute">›</span></button>
-      <button class="item" onClick=${() => ctx.open({ k: 'transfer' })}><div class="ico tr">🤝</div><div class="grow"><div class="t">登記轉帳／借還款</div><div class="s">私下借錢想留紀錄再用</div></div><span class="mute">›</span></button>
+      <button class="item" onClick=${() => ctx.open({ k: 'guide' })}><div class="ico c-other"><${Ico} n="guide" /></div><div class="grow"><div class="t">怎麼分帳</div><div class="s">誰記、怎麼記、公費與清算的說明</div></div><span class="mute">›</span></button>
+      <button class="item" onClick=${() => ctx.open({ k: 'activity' })}><div class="ico c-transit"><${Ico} n="log" /></div><div class="grow"><div class="t">活動紀錄</div><div class="s">誰新增、修改、刪除了什麼</div></div><span class="mute">›</span></button>
+      <button class="item" onClick=${() => ctx.open({ k: 'transfer' })}><div class="ico c-tr"><${Ico} n="tr" /></div><div class="grow"><div class="t">登記還款／私下借錢</div><div class="s">有人先還錢了，記一下</div></div><span class="mute">›</span></button>
     </div></div>
     <div class="credit"><img src="assets/ktw-badgemark-slate.png" alt="KTeystoneWorks" /><div class="wm">KTeystoneWorks</div>出品・設計　柯騰<br />匯率鎖定 ¥100 = NT$${(RATE * 100).toFixed(2)}（${CONFIG.rateDate}）<br />${ctx.store.cloud ? (ctx.store.status === 'online' ? '☁︎ 已連線，全員同步中' : '☁︎ 連線中斷，恢復後自動同步') : '單機試用模式'}</div>
   </div>`;
@@ -513,8 +835,8 @@ function WhoAmI({ onPick, current, onClose }) {
     <form class="claim" onSubmit=${e => { e.preventDefault(); go(); }}>
       <input class="fld" placeholder="輸入姓名（要跟名單一模一樣）" value=${v} autocomplete="off" autocapitalize="off" enterkeyhint="go" onInput=${e => { setV(e.target.value); setBad(false); }} />
       ${hit ? html`<div class="claimed"><${Av} id=${hit.id} size=${72} /><div><b>${hit.name}</b><span>找到你了！這是你的專屬頭像</span></div></div>`
-        : html`<p class=${'sm ' + (bad ? 'minus' : 'mute')} style="min-height:22px;margin-top:10px">${bad ? '名單裡沒有這個名字，檢查一下有沒有錯字' : '認領後這支手機會記住你，之後點開就能直接記帳'}</p>`}
-      <button class="btn" style="margin-top:14px" disabled=${!v.trim()}>${hit ? '就是我，開始記帳' : '認領帳號'}</button>
+        : html`<p class=${'sm ' + (bad ? 'minus' : 'mute')} style="min-height:22px;margin-top:10px">${bad ? '名單裡沒有這個名字，檢查一下有沒有錯字' : '認領後這支手機會記住你，之後點開就能直接分帳'}</p>`}
+      <button class="btn" style="margin-top:14px" disabled=${!v.trim()}>${hit ? '就是我，開始分帳' : '認領帳號'}</button>
     </form>
     ${current && html`<button class="btn ghost" style="margin-top:10px" onClick=${onClose}>不換了</button>`}
     <div class="credit"><img src="assets/ktw-badgemark-slate.png" alt="KTeystoneWorks" /><div class="wm">KTeystoneWorks</div>出品・設計　柯騰</div></div>`;
@@ -527,13 +849,25 @@ function App() {
   if (!ref.current) ref.current = createStore({ dbUrl: CONFIG.dbUrl, tripId: CONFIG.tripId, onChange: () => force(x => x + 1) });
   const store = ref.current;
   const [me, setMeS] = useState(() => { const v = lsGet('hym:me', ''); return PM[v] ? v : ''; });
-  const [cur, setCurS] = useState(() => lsGet('hym:cur', 'TWD'));
+  const [cur, setCurS] = useState(() => lsGet('hym:cur2', 'JPY'));
+  CUR = cur;
   const [tab, setTab] = useState('home');
   const [sheet, setSheet] = useState(null), [dlg, setDlg] = useState(null), [toast, setToast] = useState(null);
-  const [seen, setSeen] = useState(() => Number(lsGet('hym:seen', '0')));
-  const all = useMemo(() => Object.entries(store.entries || {}).map(([id, e]) => norm({ ...e, id })).filter(Boolean), [store.entries]);
+  const [seen, setSeen] = useState(() => { try { return new Set(JSON.parse(lsGet('hym:seenIds', '[]'))); } catch { return new Set(); } });
+  const [, tick] = useState(0);
+  useEffect(() => { if (!store.pending) return; const t = setInterval(() => tick(x => x + 1), 4000); return () => clearInterval(t); }, [store.pending]);
+  const pushed = useRef(false);
+  useEffect(() => { const on = () => { if (BACK && BACK()) { try { history.pushState({ sheet: 1 }, ''); } catch { /* ignore */ } return; } pushed.current = false; setSheet(null); setDlg(null); }; window.addEventListener('popstate', on); return () => window.removeEventListener('popstate', on); }, []);
+  useEffect(() => { try { const open = !!(sheet || dlg); if (open && !pushed.current) { history.pushState({ sheet: 1 }, ''); pushed.current = true; } else if (!open && pushed.current) { pushed.current = false; history.back(); } } catch { /* ignore */ } }, [sheet, dlg]);
+  const all = useMemo(() => Object.entries(store.entries || {}).map(([id, e]) => norm({ ...e, id })).filter(e => e && e.type && e.at), [store.entries]);
+  const fmeta = store.meta && store.meta.final, final = !!fmeta;
+  // 帳本指紋：有人新增、修改、刪除（清算付款除外）就會變，用來提醒「清單要重算」
+  const ledgerSig = useMemo(() => { const b = summarize(all.filter(e => isGroup(e) && !e.settle), P, RATE).balance; let h = 7; for (const id of IDS) h = (Math.imul(h, 31) + Math.round(b[id] / 100)) | 0; return String(h); }, [all]);
+  const plan = useMemo(() => (fmeta ? (Array.isArray(fmeta.plan) ? fmeta.plan : Object.values(fmeta.plan || {})).map(t => ({ ...t, id: `st-${fmeta.at.toString(36)}-${t.from}-${t.to}` })).map(t => ({ ...t, paid: !!(store.entries[t.id] && !store.entries[t.id].deleted) })) : []), [fmeta, store.entries]);
+  // 公費管理人：最近一次收公費指定的保管人
+  const keeper = useMemo(() => { const f = all.filter(e => e.type === 'fundIn' && !e.deleted).sort((a, b) => b.at - a.at)[0]; return f ? f.collector : ''; }, [all]);
   const S = useMemo(() => summarize(all, P, RATE), [all]);
-  const unread = useMemo(() => Object.values(store.logs || {}).some(l => l.at > seen && l.by !== me), [store.logs, seen, me]);
+  const unread = useMemo(() => Object.values(store.logs || {}).some(l => l.by !== me && !seen.has(l.id)), [store.logs, seen, me]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2200); return () => clearTimeout(t); }, [toast]);
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
 
@@ -542,45 +876,67 @@ function App() {
   const act = {
     saveEntry(e, prev) {
       let text;
-      if (!prev) text = (e.type === 'fundIn' ? `收了公費 ${orig(entryAmount(e), e.currency)}（${Object.keys(e.shares).length} 人，${nameOf(e.collector)} 保管）` : e.type === 'transfer' ? `登記${e.title}：${nameOf(e.from)} → ${nameOf(e.to)} ${orig(e.amount, e.currency)}` : e.type === 'personal' ? null : e.treat ? `請客啦！${label(e)}，請了 ${e.people.length} 人` : `新增${e.fund ? '公費支出' : ''}${label(e)}`);
+      if (!prev) text = (e.type === 'fundIn' ? `發起收公費：每人 ${orig(e.each || 0, e.currency)}，${e.expect.length} 人，交給 ${nameOf(e.collector)} 保管` : e.type === 'transfer' ? `登記${e.title}：${nameOf(e.from)} → ${nameOf(e.to)} ${orig(e.amount, e.currency)}` : !isGroup(e) ? null : e.treat ? `請客啦！${label(e)}，請了 ${e.people.length} 人` : e.fund ? `向公費請款${label(e)}（${Object.keys(claimsOf(e)).map(nameOf).join('、')} 先墊）` : `記了${label(e)}（${meta(e).sub}）`);
       else {
         const ch = [];
         if (prev.title !== e.title) ch.push(`品名 ${prev.title}→${e.title}`);
         if (entryAmount(prev) !== entryAmount(e) || prev.currency !== e.currency) ch.push(`金額 ${orig(entryAmount(prev), prev.currency)}→${orig(entryAmount(e), e.currency)}`);
-        if (payerOf(prev) !== payerOf(e) || !!prev.fund !== !!e.fund) ch.push(`付款人 ${prev.fund ? '公費' : nameOf(prev.payer)}→${e.fund ? '公費' : nameOf(e.payer)}`);
+        { const pw = x => (x.fund ? '公費' : payersOf(x).map(nameOf).join('、')); if (e.type === 'expense') { if (pw(prev) !== pw(e)) ch.push(`付款人 ${pw(prev)}→${pw(e)}`); else if (JSON.stringify(payMap(prev)) !== JSON.stringify(payMap(e))) ch.push('誰幫誰付'); } }
         if (JSON.stringify(prev.shares) !== JSON.stringify(e.shares)) ch.push('分攤方式');
         if (!!prev.treat !== !!e.treat) ch.push(e.treat ? '改成請客' : '取消請客');
         if (prev.date !== e.date) ch.push(`日期 ${prev.date}→${e.date}`);
-        text = e.type === 'personal' ? null : `修改了${label(e)}${ch.length ? '：' + ch.join('、') : ''}`;
+        text = !isGroup(e) ? null : `修改了${label(e)}${ch.length ? '：' + ch.join('、') : ''}`;
       }
-      store.write({ ['entries/' + e.id]: e, ...(text ? log(text, e.id) : {}) });
+      if (!prev) store.write({ ['entries/' + e.id]: e, ...(text ? log(text, e.id) : {}) });
+      else {
+        const empty = v => v == null || v === '' || (typeof v === 'object' && !Object.keys(v).length);
+        const money$ = ['amount', 'currency', 'shares', 'payer', 'paidFor', 'claims', 'treat', 'fund', 'collector', 'each', 'from', 'to'];
+        if (isGroup(e) && money$.every(f => JSON.stringify(empty(e[f]) ? null : e[f]) === JSON.stringify(empty(prev[f]) ? null : prev[f]))) e.upd = prev.upd;
+        const u = {}, skip = new Set(['id', 'disputes', 'acks', 'deleted']);
+        for (const k of new Set([...Object.keys(prev), ...Object.keys(e)])) if (!skip.has(k)) { const v = e[k] === undefined || e[k] === '' && k !== 'title' ? (k === 'note' ? '' : null) : e[k]; if (!(empty(v) && empty(prev[k])) && JSON.stringify(v) !== JSON.stringify(prev[k] === undefined ? null : prev[k])) u[`entries/${e.id}/${k}`] = Array.isArray(v) && !v.length ? null : v && typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length ? null : v; }
+        store.write({ ...u, ...(text ? log(text, e.id) : {}) });
+      }
+      if (e.type === 'todo') return;
       if (e.type !== 'transfer' || !e.settle) setToast({ text: prev ? '改好了' : e.treat ? '請客記下來了，帥！' : '記下來了', img: e.treat ? STK.heart : STK.yay });
     },
-    removeEntry(e) { store.write({ [`entries/${e.id}/deleted`]: true, [`entries/${e.id}/upd`]: Date.now(), ...(e.type === 'personal' ? {} : log(`刪除了${label(e)}`, e.id)) }); setToast({ text: '已刪除', img: STK.hide }); },
-    dispute(e, text) { const did = newId(); store.write({ [`entries/${e.id}/disputes/${did}`]: { by: me, at: Date.now(), text, status: 'open' }, ...log(`對${label(e)}有異議：${text}`, e.id) }); setToast({ text: `已通知 ${nameOf(e.by)}`, img: STK.shock }); },
+    toggleTodo(t) { store.write({ [`entries/${t.id}/done`]: t.done ? null : Date.now() }); },
+    clearTodos(list) { const u = {}; for (const t of list) u[`entries/${t.id}/deleted`] = true; store.write(u); },
+    removeEntry(e) { if (e.type === 'todo') { store.write({ [`entries/${e.id}/deleted`]: true }); return; } store.write({ [`entries/${e.id}/deleted`]: true, [`entries/${e.id}/upd`]: Date.now(), ...(!isGroup(e) ? {} : log(`刪除了${label(e)}`, e.id)) }); setToast({ text: '已刪除', img: STK.hide }); },
+    dispute(e, text) { const did = newId(); store.write({ [`entries/${e.id}/disputes/${did}`]: { by: me, at: Date.now(), text, status: 'open' }, ...log(`對${label(e)}有異議：${text}`, e.id) }); setToast({ text: `已送出，${nameOf(e.by)} 打開就會看到`, img: STK.shock }); },
     resolve(e, did, status, reply) { store.write({ [`entries/${e.id}/disputes/${did}/status`]: status, [`entries/${e.id}/disputes/${did}/reply`]: (reply || '').trim() || null, [`entries/${e.id}/disputes/${did}/doneAt`]: Date.now(),
       ...log(`${status === 'accepted' ? '接受了' : '決定維持原樣，回覆'} ${nameOf(e.disputes[did].by)} 對${label(e)}的異議${reply ? '：' + reply.trim() : ''}`, e.id) }); },
+    ack(e) { store.write({ [`entries/${e.id}/acks/${me}`]: e.upd }); setToast({ text: '確認了', img: STK.yay }); },
+    reimburse(e, cid, cents) { const k = keeper || me; store.write({ [`entries/${e.id}/reimb/${cid}`]: k, ...log(`發了公費 ${money(cents, 'JPY')} 給 ${nameOf(cid)}（${meta(e).title}）`, e.id) }); setToast({ text: '已發款，公費池扣掉了', img: STK.coin }); },
+    markPaid(e, ids, on) { const u = {}; for (const id of ids) u[`entries/${e.id}/shares/${id}`] = on ? (e.each || Object.values(e.shares)[0] || 0) : null; store.write({ ...u, ...log(on ? `收到 ${ids.length <= 3 ? ids.map(nameOf).join('、') : ids.length + ' 人'} 的公費` : `取消了 ${ids.map(nameOf).join('、')} 的已繳紀錄`, e.id) }); },
+    setFinal(on) { const id = newId(); const plan = on ? settle(S.balance).transfers : null; store.write({ 'meta/final': on ? { at: Date.now(), by: me, sig: ledgerSig, plan: plan.length ? plan : null } : null, ['logs/' + id]: { id, at: Date.now(), by: me, text: on ? '啟動了大清算' : '把帳本切回旅途中模式' } }); },
+    ackAll(list) { const u = {}; for (const e of list) u[`entries/${e.id}/acks/${me}`] = e.upd; const id = newId(); u['logs/' + id] = { id, at: Date.now(), by: me, text: `確認了 ${list.length} 筆帳` }; store.write(u); setToast({ text: `確認了 ${list.length} 筆`, img: STK.yay }); },
+    paySettle(t) { const f = store.meta.final; if (!f) return; const id = `st-${f.at.toString(36)}-${t.from}-${t.to}`; if (store.entries[id] && !store.entries[id].deleted) return;
+      const now = Date.now(); store.write({ ['entries/' + id]: { id, type: 'transfer', at: now, by: me, upd: now, title: '清算付款', from: t.from, to: t.to, currency: 'JPY', amount: t.amount, date: today(), settle: true }, ...log(`清算付款：${nameOf(t.from)} 給 ${nameOf(t.to)} ¥${fmt(t.amount)}`, id) }); setToast({ text: '收到，帳清了一筆', img: STK.cheer }); },
     pressSettle() { const recent = Object.values(store.logs || {}).some(l => l.by === me && l.kind === 'settle' && Date.now() - l.at < 3600e3); if (!recent) { const id = newId(); store.write({ ['logs/' + id]: { id, at: Date.now(), by: me, kind: 'settle', text: '按下了大清算，偷看了傲人成績' } }); } },
   };
   const setMe = id => { const first = !Object.values(store.logs || {}).some(l => l.by === id); lsSet('hym:me', id); setMeS(id);
-    if (first) { const lid = newId(); store.write({ ['logs/' + lid]: { id: lid, at: Date.now(), by: id, text: '加入了帳本' } }); } };
-  const ctx = { store, me, cur, all, S, act, open: setSheet, confirm: setDlg, toast: (text, img) => setToast({ text, img }) };
+    if (first) { const lid = 'join-' + id; store.write({ ['logs/' + lid]: { id: lid, at: Date.now(), by: id, text: '加入了帳本' } }); } };
+  useEffect(() => { if (me && !lsGet('hym:guide', '')) { lsSet('hym:guide', '1'); setSheet({ k: 'guide' }); } }, [me]);
+  const ctx = { store, me, cur, all, S, act, final, keeper, plan, stale: final && fmeta.sig !== ledgerSig, show: e => disp(entryAmount(e), e.currency), open: setSheet, go: setTab, confirm: setDlg, toast: (text, img) => setToast({ text, img }) };
 
   if (!me) return html`<${WhoAmI} onPick=${setMe} />`;
   if (sheet && sheet.k === 'who') return html`<${WhoAmI} current=${me} onPick=${id => { setMe(id); setSheet(null); }} onClose=${() => setSheet(null)} />`;
   const close = () => setSheet(null);
-  const TABS = [['home', '帳本', I.book], ['fund', '公費', I.pouch], null, ['settle', '結算', I.scale], ['me', '我的', I.me]];
+  const TABS = [['home', '分帳', I.book], ['fund', '公費', I.pouch], null, ['settle', '結算', I.scale], ['me', '我的', I.me]];
   return html`
     <header class="top"><img src=${STK.coin} alt="" style="width:42px;margin:-4px -2px -4px -4px" />
-      <div class="grow"><h1 class="ell">${CONFIG.appName}</h1><div class="by">KTEYSTONEWORKS</div></div>
-      <div class="pill" role="group" aria-label="顯示幣別">${['TWD', 'JPY'].map(c => html`<button class=${cur === c ? 'on' : ''} onClick=${() => { setCurS(c); lsSet('hym:cur', c); }}>${sym(c)}</button>`)}</div>
-      <button class="iconbtn" aria-label="活動紀錄" onClick=${() => { const t = Date.now(); setSeen(t); lsSet('hym:seen', String(t)); setSheet({ k: 'activity' }); }}>${I.bell}${unread && html`<i class="dot"></i>`}</button></header>
+      <div class="grow"><h1 class="ell">${CONFIG.appName}</h1><div class="by">KTEYSTONEWORKS · 分帳</div></div>
+      <div class="pill" role="group" aria-label="顯示幣別">${['JPY', 'TWD'].map(c => html`<button class=${cur === c ? 'on' : ''} onClick=${() => { setCurS(c); lsSet('hym:cur2', c); }}>${sym(c)}</button>`)}</div>
+      <button class="iconbtn" aria-label="活動紀錄" onClick=${() => { const ids = Object.keys(store.logs || {}).sort().slice(-600); setSeen(new Set(ids)); lsSet('hym:seenIds', JSON.stringify(ids)); setSheet({ k: 'activity' }); }}>${I.bell}${unread && html`<i class="dot"></i>`}</button></header>
     ${tab === 'home' && html`<${Home} ctx=${ctx} />`}${tab === 'fund' && html`<${FundTab} ctx=${ctx} />`}${tab === 'settle' && html`<${SettleTab} ctx=${ctx} />`}${tab === 'me' && html`<${MeTab} ctx=${ctx} />`}
     <nav class="tabs">${TABS.map(t => t ? html`<button key=${t[0]} class=${tab === t[0] ? 'on' : ''} onClick=${() => setTab(t[0])}>${t[2]}${t[1]}</button>`
-      : html`<button key="add" aria-label="記一筆" onClick=${() => setSheet(tab === 'fund' ? { k: 'add', preset: { fund: true } } : { k: 'add' })}><span class="key">${I.key}</span><span class="keylbl">記一筆</span></button>`)}</nav>
+      : html`<button key="add" aria-label="記一筆" onClick=${() => setSheet(tab === 'fund' ? { k: 'fundOut' } : { k: 'add' })}><span class="key">${I.key}</span><span class="keylbl">記一筆</span></button>`)}</nav>
     ${sheet && sheet.k === 'add' && html`<${AddSheet} key=${(sheet.edit && sheet.edit.id) || 'new'} ctx=${ctx} edit=${sheet.edit} preset=${sheet.preset} onClose=${close} />`}
     ${sheet && sheet.k === 'fundIn' && html`<${FundInSheet} ctx=${ctx} edit=${sheet.edit} onClose=${close} />`}
-    ${sheet && sheet.k === 'transfer' && html`<${TransferSheet} ctx=${ctx} edit=${sheet.edit} onClose=${close} />`}
+    ${sheet && sheet.k === 'fundOut' && html`<${FundOutSheet} key=${(sheet.edit && sheet.edit.id) || 'newf'} ctx=${ctx} edit=${sheet.edit} preset=${sheet.preset} onClose=${close} />`}
+    ${sheet && sheet.k === 'transfer' && html`<${TransferSheet} ctx=${ctx} edit=${sheet.edit} preset=${sheet.preset} onClose=${close} />`}
+    ${sheet && sheet.k === 'pair' && html`<${PairSheet} key=${sheet.id} ctx=${ctx} id=${sheet.id} onClose=${close} />`}
+    ${sheet && sheet.k === 'guide' && html`<${GuideSheet} onClose=${close} />`}
     ${sheet && sheet.k === 'personal' && html`<${PersonalSheet} key=${(sheet.edit && sheet.edit.id) || 'new'} ctx=${ctx} edit=${sheet.edit} onClose=${close} />`}
     ${sheet && sheet.k === 'detail' && html`<${DetailSheet} key=${sheet.id} ctx=${ctx} id=${sheet.id} onClose=${close} />`}
     ${sheet && sheet.k === 'activity' && html`<${ActivitySheet} ctx=${ctx} onClose=${close} />`}
