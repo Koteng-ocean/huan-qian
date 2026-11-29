@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=20';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=20';
-import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=20';
-import { avatarSVG } from './avatars.js?v=20';
-import { iconSVG } from './icons.js?v=20';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=20';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=21';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=21';
+import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=21';
+import { avatarSVG } from './avatars.js?v=21';
+import { iconSVG } from './icons.js?v=21';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=21';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -434,7 +434,10 @@ function shrinkImage(file) {
   return new Promise((ok, no) => {
     const url = URL.createObjectURL(file), img = new Image();
     img.onload = () => { const k = Math.min(1, 1280 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
-      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url); ok(cv.toDataURL('image/jpeg', 0.72)); };
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+      let out = cv.toDataURL('image/jpeg', 0.72); // 太大的話逐步降畫質、縮尺寸，確保一定傳得上去
+      for (const [sc, q] of [[1, 0.6], [0.8, 0.6], [0.65, 0.55], [0.5, 0.5]]) { if (out.length < 450000) break; const c2 = document.createElement('canvas'); c2.width = Math.round(cv.width * sc); c2.height = Math.round(cv.height * sc); c2.getContext('2d').drawImage(cv, 0, 0, c2.width, c2.height); out = c2.toDataURL('image/jpeg', q); }
+      ok(out); };
     img.onerror = () => { URL.revokeObjectURL(url); no(new Error('讀不到這張圖片')); };
     img.src = url;
   });
@@ -798,7 +801,7 @@ function Home({ ctx }) {
 
     ${a2 && html`<div class="card a2">
       <div class="row"><img src=${STK.go} alt="" /><div class="grow"><b>${inLine ? '先用瀏覽器打開，之後才找得到' : '加到主畫面，下次一點就開'}</b>
-        <span>${inLine ? '現在是在 LINE 裡面開的，關掉就要回聊天室翻連結。' : isIOS ? '點下方（或上方）的「分享」圖示 → 往下找「加入主畫面」。' : inst ? '按右邊的按鈕就會裝到桌面。' : '點右上角 ⋮ → 「加到主畫面」或「安裝應用程式」。'}${inLine ? '打開後要再輸入一次名字。' : ''}</span></div></div>
+        <span>${inLine ? '現在是在 LINE 裡面開的，關掉就要回聊天室翻連結。' : isIOS ? '點下方（或上方）的「分享」圖示 → 往下找「加入主畫面」。' : inst ? '按右邊的按鈕就會裝到桌面。' : '點右上角 ⋮ → 「加到主畫面」或「安裝應用程式」。'}${inLine ? '打開後要再輸入一次密碼和名字。' : ''}</span></div></div>
       <div class="row" style="gap:8px;margin-top:10px;justify-content:flex-end"><button class="mini" onClick=${() => { try { localStorage.setItem('hym:a2hs', '1'); } catch { /* ignore */ } setA2(false); }}>不用了</button>
         ${inLine ? html`<a class="btn sm2" style="width:auto;padding:0 16px;text-decoration:none;color:#fff;display:inline-flex;align-items:center" href=${location.origin + location.pathname + '?openExternalBrowser=1'}>用 Safari／Chrome 開啟</a>` : inst ? html`<button class="btn sm2" style="width:auto;padding:0 16px" onClick=${() => { INSTALL.prompt(); INSTALL = null; setA2(false); }}>安裝</button>` : ''}</div></div>`}
     ${/* ① 我的狀態 */ ''}
