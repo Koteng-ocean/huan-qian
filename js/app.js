@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=21';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=21';
-import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=21';
-import { avatarSVG } from './avatars.js?v=21';
-import { iconSVG } from './icons.js?v=21';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=21';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=22';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=22';
+import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=22';
+import { avatarSVG } from './avatars.js?v=22';
+import { iconSVG } from './icons.js?v=22';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=22';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;

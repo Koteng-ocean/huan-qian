@@ -716,3 +716,21 @@ html, body { overscroll-behavior-y: contain; }
 .sheet-f .btn:not([disabled]):not(.ghost) { box-shadow: 0 8px 18px -10px rgba(63,111,169,.75); } .btn[disabled] { box-shadow: none; }
 .dialog { animation: pop .2s cubic-bezier(.3,1.5,.5,1); } .hero .masc { animation: bob 3.6s ease-in-out infinite; } @keyframes bob { 50% { transform: translateY(-4px); } }
 .alerts .adot.warn { animation: pulse 1.6s ease-in-out infinite; } @keyframes pulse { 50% { box-shadow: 0 0 0 5px rgba(245,158,11,.22); } }
+
+/* v22：開頭兩個畫面（密碼、認領名字）——整組置中、同寬對齊 */
+.whoami { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; min-height: 100svh; padding: calc(env(safe-area-inset-top, 0px) + 24px) 22px calc(env(safe-area-inset-bottom, 0px) + 132px); }
+.whoami > * { width: 100%; max-width: 348px; }
+.whoami img.m { width: 132px; margin: 0 auto -6px; position: relative; z-index: 1; filter: drop-shadow(0 10px 14px rgba(30,50,80,.12)); }
+.whoami h1 { font-size: 27px; letter-spacing: .02em; margin-top: 10px; line-height: 1.25; }
+.whoami > p { font-size: 14.5px; line-height: 1.6; margin-top: 6px !important; }
+.claim { margin: 20px auto 0; padding: 18px; background: #fff; border-radius: 26px; box-shadow: var(--sh2); }
+.claim .fld { display: block; width: 100%; height: 54px; border-radius: 16px; font-size: 18px; text-align: center; background: #F5F7FA; box-shadow: inset 0 0 0 1.5px #E6EAF0; }
+.claim .fld:focus { background: #fff; box-shadow: inset 0 0 0 1.5px var(--slate), 0 0 0 4px rgba(74,120,176,.16); }
+.claim > p { margin: 10px 0 0 !important; min-height: 20px !important; font-size: 12.5px; line-height: 1.55; }
+.claim .btn { display: block; width: 100%; height: 54px; border-radius: 16px; margin-top: 12px !important; font-size: 16.5px; }
+.claim .claimed { margin-top: 12px; border: 0; background: #F5F7FA; border-radius: 16px; }
+.whoami > .btn.ghost { margin-top: 12px !important; height: 50px; border-radius: 16px; }
+.whoami .credit { position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 22px); max-width: none; margin: 0; line-height: 1.7; }
+.whoami .credit img { width: 54px; margin-bottom: 6px; }
+@media (max-height: 640px) { .whoami { justify-content: flex-start; padding-bottom: 28px; } .whoami img.m { width: 104px; } .whoami .credit { position: static; margin-top: 26px; } }
+body:has(.whoami)::after { display: none; }
