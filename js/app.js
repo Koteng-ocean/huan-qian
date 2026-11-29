@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=27';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=27';
-import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=27';
-import { avatarSVG } from './avatars.js?v=27';
-import { iconSVG } from './icons.js?v=27';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=27';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=28';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=28';
+import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=28';
+import { avatarSVG } from './avatars.js?v=28';
+import { iconSVG } from './icons.js?v=28';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=28';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -439,24 +439,24 @@ function FundOutSheet({ ctx, edit, preset, onClose }) {
 // ───────── 債主自己記：誰欠我多少、什麼項目（對方沒提異議就算同意）─────────
 function OweSheet({ ctx, onClose }) {
   const { me } = ctx;
-  const [d, setD] = useState({ title: '', people: [], amt: {}, same: '', date: today(), note: '' });
+  const [d, setD] = useState({ title: '', people: [], amt: {}, same: '', currency: 'JPY', date: today(), note: '' });
   const set = patch => setD(o => ({ ...o, ...(typeof patch === 'function' ? patch(o) : patch) }));
   const total = d.people.reduce((a, id) => a + num(d.amt[id]), 0), missing = d.people.filter(id => !(num(d.amt[id]) > 0));
   const err = !d.people.length ? '點一下是誰欠你錢' : missing.length ? `還有 ${missing.length} 人沒填金額` : !d.title.trim() ? '寫一下是什麼項目，對方才看得懂' : '';
   const toggle = id => set(o => (o.people.includes(id) ? { people: o.people.filter(x => x !== id) } : { people: [...o.people, id], amt: { ...o.amt, [id]: o.amt[id] || o.same } }));
   const save = () => { const now = Date.now(), people = ordered(d.people);
-    ctx.act.saveEntry({ id: newId(), type: 'expense', at: now, by: me, upd: now, title: d.title.trim(), cat: 'other', currency: 'JPY', amount: total, date: d.date || today(), note: d.note.trim(), mode: 'custom', payer: me, people, shares: Object.fromEntries(people.map(id => [id, num(d.amt[id])])), owed: true });
+    ctx.act.saveEntry({ id: newId(), type: 'expense', at: now, by: me, upd: now, title: d.title.trim(), cat: 'other', currency: d.currency, amount: total, date: d.date || today(), note: d.note.trim(), mode: 'custom', payer: me, people, shares: Object.fromEntries(people.map(id => [id, num(d.amt[id])])), owed: true });
     onClose(); };
   return html`<${Sheet} title="誰欠我錢" modal guard=${!!(d.title.trim() || d.people.length)} onClose=${onClose} full left="取消"
-    footer=${html`<div class=${'hint' + (err ? '' : ' ok')}>${err || `${d.people.length} 人共欠你 ${orig(total, 'JPY')}，對方沒提異議就算同意`}</div><button class="btn" disabled=${!!err} onClick=${save}>記下來</button>`}>
+    footer=${html`<div class=${'hint' + (err ? '' : ' ok')}>${err || `${d.people.length} 人共欠你 ${orig(total, d.currency)}（≈ ${money(toCents(total, d.currency, RATE), other(d.currency))}），沒提異議就算同意`}</div><button class="btn" disabled=${!!err} onClick=${save}>記下來</button>`}>
     <div class="note">你先墊了錢、或幫人代買？自己把「誰、欠多少、是什麼」記上去。對方打開就會看到，<b>不用等他按同意</b>；他覺得不對可以提異議。</div>
     <div class="lbl">什麼項目</div><input class="fld" placeholder="例如：昨天的計程車、幫忙代買的藥妝" maxlength="60" value=${d.title} onInput=${e => set({ title: e.target.value })} />
     <div class="lbl">誰欠我<small>${d.people.length ? `已選 ${d.people.length} 人` : '點頭像勾選，可以選好幾個'}</small></div>
     <div class="box"><${PeoplePicker} sel=${d.people} hide=${[me]} onToggle=${toggle} /></div>
-    ${d.people.length > 0 && html`<div class="lbl">每個人欠多少<small>日圓</small></div>
-      <div class="box">${d.people.length > 1 && html`<div class="crow same"><span class="grow sm ink2">每個人都一樣的話，填這格</span><span class="mute sm">¥</span><input inputmode="numeric" pattern="[0-9]*" placeholder="0" value=${d.same} onInput=${e => { const v = digits(e.target.value); set(o => ({ same: v, amt: Object.fromEntries(o.people.map(id => [id, v])) })); }} /></div>`}
-        ${ordered(d.people).map(id => html`<div class="crow" key=${id}><${Av} id=${id} size=${32} /><span class="grow">${nameOf(id)}</span><span class="mute sm">¥</span><input inputmode="numeric" pattern="[0-9]*" placeholder="0" aria-label=${nameOf(id) + ' 欠多少'} value=${d.amt[id] || ''} onInput=${e => set(o => ({ amt: { ...o.amt, [id]: digits(e.target.value) } }))} /></div>`)}
-        ${d.people.length > 1 && html`<div class="sumline"><b class="serif">合計</b><b class="num">${orig(total, 'JPY')}</b></div>`}</div>`}
+    ${d.people.length > 0 && html`<div class="lbl">每個人欠多少<small>${d.currency === 'TWD' ? '用台幣輸入，會照鎖定匯率換成日圓記帳' : '日圓'}</small><span class="r"><${CurSeg} value=${d.currency} onChange=${c => set({ currency: c })} /></span></div>
+      <div class="box">${d.people.length > 1 && html`<div class="crow same"><span class="grow sm ink2">每個人都一樣的話，填這格</span><span class="mute sm">${sym(d.currency)}</span><input inputmode="numeric" pattern="[0-9]*" placeholder="0" value=${d.same} onInput=${e => { const v = digits(e.target.value); set(o => ({ same: v, amt: Object.fromEntries(o.people.map(id => [id, v])) })); }} /></div>`}
+        ${ordered(d.people).map(id => html`<div class="crow" key=${id}><${Av} id=${id} size=${32} /><span class="grow">${nameOf(id)}</span><span class="mute sm">${sym(d.currency)}</span><input inputmode="numeric" pattern="[0-9]*" placeholder="0" aria-label=${nameOf(id) + ' 欠多少'} value=${d.amt[id] || ''} onInput=${e => set(o => ({ amt: { ...o.amt, [id]: digits(e.target.value) } }))} /></div>`)}
+        ${d.people.length > 1 && html`<div class="sumline"><b class="serif">合計</b><b class="num">${orig(total, d.currency)}<span class="xs ink2" style="font-family:var(--sans);font-weight:400">　≈ ${money(toCents(total, d.currency, RATE), other(d.currency))}</span></b></div>`}</div>`}
     <div class="two"><div><div class="lbl">日期</div><input class="fld" type="date" value=${d.date} onInput=${e => set({ date: e.target.value })} /></div>
       <div><div class="lbl">備註</div><input class="fld" placeholder="可不填" maxlength="80" value=${d.note} onInput=${e => set({ note: e.target.value })} /></div></div>
   <//>`;
