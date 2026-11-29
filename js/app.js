@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=24';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=24';
-import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=24';
-import { avatarSVG } from './avatars.js?v=24';
-import { iconSVG } from './icons.js?v=24';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=24';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=25';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=25';
+import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=25';
+import { avatarSVG } from './avatars.js?v=25';
+import { iconSVG } from './icons.js?v=25';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=25';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -175,7 +175,7 @@ function AddSheet({ ctx, edit, preset, onClose }) {
     treat: !!edit.treat, date: edit.date || today(), note: edit.note || '', catTouched: true, amtTouched: true,
   } : {
     title: (preset && preset.title) || '', cat: 'food', icon: '', currency: 'JPY', amount: preset && preset.amount ? String(preset.amount) : '', img: (preset && preset.img) || '', payMode: 'one', payer: (preset && preset.payer) || me, handler: keeper,
-    payers: [], paidFor: {}, method: '', people: preset && preset.fund ? IDS.slice() : [], mode: 'equal', items: [{ name: '', price: '', who: [] }], tax: 0, custom: {}, treat: false,
+    payers: [], paidFor: {}, method: '', people: [], mode: 'equal', items: [{ name: '', price: '', who: [] }], tax: 0, custom: {}, treat: false,
     date: (preset && preset.date) || today(), note: '', catTouched: false, amtTouched: !!(preset && preset.amount),
   });
   const set = patch => setD(o => ({ ...o, ...(typeof patch === 'function' ? patch(o) : patch) }));
@@ -386,12 +386,14 @@ function FundOutSheet({ ctx, edit, preset, onClose }) {
   const { me } = ctx, pr = preset || {};
   const payers = ordered([...new Set(ctx.all.filter(e => e.type === 'fundIn' && !e.deleted).flatMap(e => [...e.expect, ...Object.keys(e.shares)]))]);
   const [d, setD] = useState(() => edit ? { title: edit.title || '', cat: edit.cat || 'other', currency: edit.currency, rows: Object.entries(claimsOf(edit)).map(([id, v]) => ({ id, amt: String(v) })), people: edit.people.length ? edit.people : Object.keys(edit.shares), date: edit.date, note: edit.note || '' }
-    : { title: pr.title || '', cat: pr.cat || 'ticket', currency: pr.currency || 'JPY', rows: [{ id: me, amt: pr.amount ? String(pr.amount) : '' }], people: pr.people && pr.people.length ? pr.people : payers.length ? payers : IDS.slice(), date: pr.date || today(), note: '' });
+    : { title: pr.title || '', cat: pr.cat || 'ticket', currency: pr.currency || 'JPY', rows: [{ id: me, amt: pr.amount ? String(pr.amount) : '' }], people: pr.people && pr.people.length ? pr.people : [], date: pr.date || today(), note: '' });
+  const groups = useMemo(() => { const m = {}; ctx.all.filter(e => e.type === 'expense' && !e.deleted && e.people.length > 1 && e.people.length < IDS.length && (e.by === me || e.people.includes(me))).sort((a, b) => b.at - a.at).slice(0, 40).forEach((e, i) => { const k = e.people.slice().sort().join(','); m[k] = m[k] || { k, ids: e.people.slice().sort(), n: 0, first: i }; m[k].n++; });
+    return Object.values(m).sort((a, b) => (a.first === 0 ? -1 : b.first === 0 ? 1 : b.n - a.n || a.first - b.first)).slice(0, 3); }, []);
   const set = patch => setD(o => ({ ...o, ...(typeof patch === 'function' ? patch(o) : patch) }));
-  const [pick, setPick] = useState(-1), [who, setWho] = useState(false);
+  const [pick, setPick] = useState(-1), [who, setWho] = useState(!edit);
   const cat = CAT[d.cat] || CAT.other, total = d.rows.reduce((a, r) => a + num(r.amt), 0);
   const ids = d.rows.map(r => r.id), dupRow = ids.some((id, i) => ids.indexOf(id) !== i);
-  const err = !total ? '輸入先墊了多少錢' : d.rows.some(r => !r.id) ? '選一下是誰先墊的' : dupRow ? '同一個人請合併成一列' : !d.people.length ? '選一下這筆是誰的花費' : '';
+  const err = !total ? '輸入先墊了多少錢' : d.rows.some(r => !r.id) ? '選一下是誰先墊的' : dupRow ? '同一個人請合併成一列' : !d.people.length ? '點一下這筆有誰的份（全團都有就按「全員」）' : '';
   const keeper = ctx.keeper;
   const save = () => {
     const claims = Object.fromEntries(d.rows.filter(r => num(r.amt) > 0).map(r => [r.id, num(r.amt)]));
@@ -421,8 +423,11 @@ function FundOutSheet({ ctx, edit, preset, onClose }) {
       ${d.rows.length > 1 && html`<div class="sumline"><b class="serif">合計</b><b class="num">${orig(total, d.currency)}</b></div>`}
       <div class="conv" style="margin-top:8px"><span>${total ? `≈ ${money(toCents(total, d.currency, RATE), other(d.currency))}` : ''}</span><${CurSeg} value=${d.currency} onChange=${c => set({ currency: c })} /></div></div>
 
-    <div class="lbl">這是誰的花費<small>從這些人的公費裡平均扣</small><span class="r"><button type="button" class="mini" onClick=${() => setWho(!who)}>${who ? '收合' : '修改'}</button></span></div>
-    ${who ? html`<div class="box"><div class="row" style="justify-content:flex-end;margin-bottom:4px"><button type="button" class="mini" onClick=${() => set({ people: IDS.slice() })}>全員</button><button type="button" class="mini" onClick=${() => set({ people: [] })}>清空</button></div>
+    <div class="lbl">這筆有誰的份<small>只從這些人的公費裡平均扣</small>${edit && html`<span class="r"><button type="button" class="mini" onClick=${() => setWho(!who)}>${who ? '收合' : '修改'}</button></span>`}</div>
+    ${who ? html`<div class="hscroll grps" style="margin-bottom:10px"><button type="button" class=${'grp' + (d.people.length === IDS.length ? ' on' : '')} onClick=${() => set({ people: IDS.slice() })}><span>全員 ${IDS.length} 人</span></button>
+        ${groups.map((g, i) => html`<button type="button" key=${g.k} class=${'grp' + (d.people.slice().sort().join(',') === g.k ? ' on' : '')} onClick=${() => set({ people: g.ids.slice() })}><${Avs} ids=${ordered(g.ids, me)} max=${4} /><span>${i === 0 && g.first === 0 ? '同上一筆' : '常用'} · ${g.ids.length} 人</span></button>`)}
+        ${d.people.length > 0 && html`<button type="button" class="grp" onClick=${() => set({ people: [] })}><span>清空</span></button>`}</div>
+      <div class="box"><div class="xs ink2" style="margin-bottom:6px">${d.people.length ? `已選 ${d.people.length} 人` : '還沒選人，點頭像勾選'}</div>
       <${PeoplePicker} sel=${d.people} onToggle=${id => set(o => ({ people: o.people.includes(id) ? o.people.filter(x => x !== id) : [...o.people, id] }))} /></div>`
       : html`<button type="button" class="box row" style="width:100%;text-align:left" onClick=${() => setWho(true)}><${Avs} ids=${ordered(d.people)} max=${8} /><span class="grow sm ink2" style="text-align:right">${d.people.length === IDS.length ? '全員' : ''} ${d.people.length} 人平均分攤</span></button>`}
     <div class="two"><div><div class="lbl">日期</div><input class="fld" type="date" value=${d.date} onInput=${e => set({ date: e.target.value })} /></div>
