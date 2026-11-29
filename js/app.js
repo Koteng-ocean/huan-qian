@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=19';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=19';
-import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=19';
-import { avatarSVG } from './avatars.js?v=19';
-import { iconSVG } from './icons.js?v=19';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=19';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=20';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=20';
+import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=20';
+import { avatarSVG } from './avatars.js?v=20';
+import { iconSVG } from './icons.js?v=20';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=20';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -15,6 +15,16 @@ const orig = (amt, cur) => sym(cur) + fmt(amt);
 const conv = (cents, cur) => (cur === 'JPY' ? cents / 100 : (cents / 100) * RATE);
 const money = (cents, cur) => (cents < 0 ? '−' : '') + sym(cur) + fmt(Math.abs(conv(cents, cur)));
 const other = c => (c === 'JPY' ? 'TWD' : 'JPY');
+const buzz = p => { try { if (navigator.vibrate) navigator.vibrate(p); } catch { /* 這支手機不支援震動 */ } };
+if (typeof document !== 'undefined') document.addEventListener('click', e => { if (e.target.closest && e.target.closest('button, a, .item')) buzz(7); }, true);
+// 數字變動時用滾動的方式跳到新值（0.24 秒）
+function Num({ c, cur }) {
+  const [v, setV] = useState(c), from = useRef(c);
+  useEffect(() => { const a = from.current, b = c; if (a === b) return; const t0 = performance.now(); let raf;
+    const step = t => { const k = Math.min(1, (t - t0) / 240), e = 1 - Math.pow(1 - k, 3); setV(k < 1 ? Math.round((a + (b - a) * e) / 100) * 100 : b); if (k < 1) raf = requestAnimationFrame(step); else from.current = b; };
+    raf = requestAnimationFrame(step); return () => { cancelAnimationFrame(raf); from.current = b; }; }, [c]);
+  return money(v, cur);
+}
 let CONFIRM = () => {}; // 由 App 接上確認視窗
 let BACK = null; // 記一筆填到一半時，返回鍵先問要不要放棄
 let CUR = 'JPY'; // 目前畫面顯示的幣別（右上角切換）
@@ -717,14 +727,16 @@ function myLine(e, me) {
   return '';
 }
 function EntryRow({ e, ctx }) {
+  const [okd, setOkd] = useState(false);
+  const fresh = e.by === ctx.me && Date.now() - (e.upd || e.at) < 4000;
   const m = meta(e), n = openDisputes(e).length, me = ctx.me;
   const sub2 = e.type === 'expense' ? (e.treat ? (e.payer === me ? '我請客' : e.people.includes(me) ? '被請客' : '沒有我') : e.shares[me] ? `我的份 ${money(effects(e, RATE).sharesC[me] || 0, CUR)}` : '沒有我的份')
     : e.type === 'fundIn' ? (e.shares[me] ? `我繳 ${disp(e.shares[me], e.currency)}` : '') : '';
-  if (needAck(e, me)) return html`<div class="item ackrow"><button class="rowmain" onClick=${() => ctx.open({ k: 'detail', id: e.id })}>
+  if (needAck(e, me) || okd) return html`<div class=${'item ackrow' + (okd ? ' okd' : '')}><button class="rowmain" onClick=${() => ctx.open({ k: 'detail', id: e.id })}>
     <div class=${'ico ' + m.cls}><${Ico} n=${m.ic} /></div>
     <div class="grow"><div class="t ell">${m.title}${n > 0 && html`<span class="tag">異議 ${n}</span>`}</div><div class="s ell">${myLine(e, me) || m.sub}</div></div>
-    <div class="amt"><b>${ctx.show(e)}</b><span>${sub2}</span></div></button><button class="btn sm2" aria-label=${'確認 ' + m.title} onClick=${() => ctx.act.ack(e)}>沒錯</button></div>`;
-  return html`<button class="item" onClick=${() => ctx.open(e.type === 'personal' ? { k: 'personal', edit: e } : { k: 'detail', id: e.id })}>
+    <div class="amt"><b>${ctx.show(e)}</b><span>${sub2}</span></div></button><button class=${'btn sm2' + (okd ? ' done' : '')} aria-label=${'確認 ' + m.title} disabled=${okd} onClick=${() => { setOkd(true); buzz([10, 40, 16]); setTimeout(() => { ctx.act.ack(e); setOkd(false); }, 380); }}>${okd ? '✓' : '沒錯'}</button></div>`;
+  return html`<button class=${'item' + (fresh ? ' fresh' : '')} onClick=${() => ctx.open(e.type === 'personal' ? { k: 'personal', edit: e } : { k: 'detail', id: e.id })}>
     <div class=${'ico ' + m.cls}><${Ico} n=${m.ic} /></div>
     <div class="grow"><div class="t ell">${m.title}${n > 0 && html`<span class="tag">異議 ${n}</span>`}${needAck(e, me) && html`<span class="tag">待我確認</span>`}</div><div class="s ell">${m.sub}${e.note ? ` · ${e.note}` : ''}${e.img ? ' · 有照片' : ''}</div></div>
     <div class="amt"><b>${ctx.show(e)}</b><span>${sub2}</span></div></button>`;
@@ -793,7 +805,7 @@ function Home({ ctx }) {
     <div class="hero"><div class="arch" dangerouslySetInnerHTML=${{ __html: ARCH }}></div><img class="masc" src=${even ? STK.coin : net > 0 ? STK.bag : STK.wallet} alt="" />
       <button class="txt" style="display:block;text-align:left" onClick=${() => ctx.go('settle')}><div class="hello">${nameOf(me)}，${fin ? '最後要轉的帳' : '你跟大家互相墊的錢'}</div>
         <div class="state">${even ? (fin ? '你已經全部結清' : '目前誰也不欠誰') : net > 0 ? '合計要收回' : '合計要給出'}</div>
-        <div class="big" style=${even ? '' : `color:var(--${net > 0 ? 'plus' : 'minus'})`}>${money(even ? 0 : Math.abs(net), cur)}</div>
+        <div class="big" style=${even ? '' : `color:var(--${net > 0 ? 'plus' : 'minus'})`}><${Num} c=${even ? 0 : Math.abs(net)} cur=${cur} /></div>
         ${!even && html`<div class="xs ink2">≈ ${money(Math.abs(net), other(cur))}</div>`}</button>
       ${(give.length > 0 || get.length > 0) && html`<div class="hp">${[...give.slice(0, 2), ...get.slice(0, 2)].map(([id, v]) => html`<button class="hpi" key=${id} onClick=${() => (fin ? ctx.go('settle') : ctx.open({ k: 'pair', id }))}><${Av} id=${id} size=${22} />${v > 0 ? '收' : '給'} ${nameOf(id)} <b class=${v > 0 ? 'plus' : 'minus'}>${money(Math.abs(v), cur)}</b></button>`)}${give.length + get.length > 4 ? html`<button class="hpi" style="padding-left:10px" onClick=${() => ctx.go('settle')}>看全部 ${give.length + get.length} 人 ›</button>` : ''}</div>`}</div>
 
@@ -804,7 +816,7 @@ function Home({ ctx }) {
     <div class="card qgrid">${[['add', STK.calc, '記一筆分帳'], ['draft', STK.read, '先拍再分'], ['fundOut', STK.piggy, '公費請款'], ['transfer', STK.bag, '還錢・收錢'], ['personal', STK.shop, '個人花費'], ['tax', STK.wallet, '退稅收據'], ['shops', STK.rich, '優惠券'], ['me', STK.think, '代辦清單']].map(([k, img, t]) => html`<button class="qi" key=${k} onClick=${() => (k === 'me' ? ctx.go('me') : ctx.open({ k }))}><span class="qim"><img src=${img} alt="" /></span><span>${t}</span></button>`)}</div>
 
     <button class="card spent" onClick=${() => ctx.go('me')}><img src=${STK.shop} alt="" /><div class="grow"><div class="sm ink2">這趟日本我已經花了</div>
-      <div class="num sbig">${money(S.spent[me] + S.personal[me], cur)}<span class="xs ink2">　≈ ${money(S.spent[me] + S.personal[me], other(cur))}</span></div>
+      <div class="num sbig"><${Num} c=${S.spent[me] + S.personal[me]} cur=${cur} /><span class="xs ink2">　≈ ${money(S.spent[me] + S.personal[me], other(cur))}</span></div>
       <div class="xs ink2">團體分攤 ${money(S.spent[me], cur)}　·　個人 ${money(S.personal[me], cur)}</div>
       <div class="scheer">加油 👏 儘量買。難得來一次！</div></div><span class="chev">›</span></button>
 
@@ -848,7 +860,7 @@ function FundTab({ ctx }) {
   const unpaid = live.filter(e => e.type === 'fundIn').flatMap(e => e.expect.filter(id => !e.shares[id]).map(id => ({ e, id })));
   const same = members.length > 1 && members.every(id => S.fundPaid[id] === S.fundPaid[members[0]] && S.fundUsed[id] === S.fundUsed[members[0]]);
   return html`<div class="page">
-    <div class="card fundcard"><div class="fundhero"><img src=${STK.piggy} alt="" /><div><div class="sm ink2">公費池還能用</div><div class="big" style=${left < 0 ? 'color:var(--minus)' : ''}>${money(left, cur)}</div><div class="xs ink2">≈ ${money(left, other(cur))}${ctx.keeper ? `　·　${nameOf(ctx.keeper)} 保管` : ''}</div></div></div>
+    <div class="card fundcard"><div class="fundhero"><img src=${STK.piggy} alt="" /><div><div class="sm ink2">公費池還能用</div><div class="big" style=${left < 0 ? 'color:var(--minus)' : ''}><${Num} c=${left} cur=${cur} /></div><div class="xs ink2">≈ ${money(left, other(cur))}${ctx.keeper ? `　·　${nameOf(ctx.keeper)} 保管` : ''}</div></div></div>
       <div class="stat3" style="margin-top:12px"><div><b>${money(S.fundIn, cur)}</b><span>已收進來</span></div><div><b>${money(S.fundOut, cur)}</b><span>已花掉</span></div><div><b>${money(cash, cur)}</b><span>管理人手上現金</span></div></div>
       ${ctx.final && html`<div class="note">大清算進行中：剩下的公費已經算進「結算」的最終轉帳清單。</div>`}
       <div class="two" style="margin-top:12px"><button class="btn ghost" onClick=${() => ctx.open({ k: 'fundIn' })}>發起收公費</button><button class="btn" onClick=${() => ctx.open({ k: 'fundOut' })}>公費支出・請款</button></div></div>
@@ -1078,6 +1090,7 @@ function Main({ bookKey, onLock }) {
   const keeper = useMemo(() => { const f = all.filter(e => e.type === 'fundIn' && !e.deleted).sort((a, b) => b.at - a.at)[0]; return f ? f.collector : ''; }, [all]);
   const S = useMemo(() => summarize(all, P, RATE), [all]);
   const unread = useMemo(() => Object.values(store.logs || {}).some(l => l.by !== me && !seen.has(l.id)), [store.logs, seen, me]);
+  useEffect(() => { if (toast) buzz([10, 36, 14]); }, [toast]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.undo ? 6000 : 1800); return () => clearTimeout(t); }, [toast]);
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
 

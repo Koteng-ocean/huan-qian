@@ -686,3 +686,33 @@ html, body { overscroll-behavior-y: contain; }
 .ackrow { display: flex; align-items: center; gap: 10px; } .ackrow .rowmain { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; text-align: left; } .ackrow .btn { width: auto; padding: 0 14px; flex: none; } .ackrow .amt { display: none; }
 .chip { height: 30px; padding: 0 12px; border-radius: 99px; background: #fff; box-shadow: inset 0 0 0 1.5px #E1E5EA; font-size: 12.5px; font-weight: 600; color: var(--ink2); white-space: nowrap; } .chip.on { background: var(--slate); color: #fff; box-shadow: none; }
 .tx .mini + .mini { margin-left: 6px; }
+
+/* ════════ v20：回饋感——按下去有反應、存好了看得到、數字會動 ════════ */
+* { -webkit-tap-highlight-color: transparent; }
+.btn, .mini, .chip, .grp, .pre, .daychip, .hpi, .daybtn, .link, .seg button, .pill button, .steps button, .opt, .catc, .item, .rowmain, button.card, .treat, .tck, .tabs button, .clinks a { transition: transform .09s ease-out, filter .09s, background-color .14s, box-shadow .14s, color .14s; }
+.btn:active, .mini:active, .chip:active, .grp:active, .pre:active, .daychip:active, .hpi:active, .daybtn:active, .seg button:active, .steps button:active, .clinks a:active { transform: scale(.955); filter: brightness(.95); }
+.item:active, .rowmain:active, button.card:active, .opt:active, .treat:active { transform: scale(.985); background-color: #F4F7FB; }
+.catc:active { transform: scale(.94); } .link:active { opacity: .55; }
+.qim { transition: transform .14s cubic-bezier(.3,1.7,.5,1), box-shadow .14s; } .qi:active { transform: none; } .qi:active .qim { transform: scale(.88); box-shadow: inset 0 0 0 2px rgba(74,120,176,.25); }
+.pp .av { transition: transform .12s cubic-bezier(.3,1.7,.5,1), box-shadow .12s; } .pp:active .av { transform: scale(.88); } .pp.on .av { animation: pick .24s cubic-bezier(.3,1.7,.5,1); } .pp .ck { animation: pop .22s; }
+@keyframes pick { from { transform: scale(.8); } to { transform: none; } }
+.grp.on, .chip.on, .pre.on, .daychip.on { animation: pick .2s cubic-bezier(.3,1.7,.5,1); }
+.catc.on i, .opt.on > i { animation: pick .24s cubic-bezier(.3,1.7,.5,1); }
+.tck[aria-pressed="true"] { animation: pick .24s cubic-bezier(.3,1.7,.5,1); }
+.tabs button.on svg { animation: tabpop .3s cubic-bezier(.3,1.7,.5,1); } @keyframes tabpop { from { transform: translateY(4px) scale(.8); } to { transform: none; } }
+.tabs button:active { transform: scale(.92); } .tabs button[aria-label="記一筆"]:active { transform: none; } .tabs button[aria-label="記一筆"]:active .key { transform: scale(.9) rotate(-4deg); }
+.page { animation: pagein .16s ease-out; } @keyframes pagein { from { opacity: .35; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.sheet-b > * { animation: stepin .16s ease-out backwards; } @keyframes stepin { from { opacity: 0; transform: translateY(6px); } }
+/* 剛記下的那一筆：滑進來＋亮一下 */
+.item.fresh { animation: fresh 1.8s ease-out; } @keyframes fresh { 0% { opacity: 0; transform: translateY(-10px) scale(.98); background-color: #FFF1CF; } 18% { opacity: 1; transform: none; background-color: #FFF1CF; } 100% { background-color: transparent; } }
+/* 列上確認：打勾後整列淡出 */
+.ackrow .btn.done { background: var(--plus); width: 58px; animation: pick .26s cubic-bezier(.3,1.7,.5,1); opacity: 1; color: #fff; } .ackrow.okd { animation: okd .38s ease-in forwards; } @keyframes okd { 0%, 55% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateX(24px); } }
+/* 提示：彈上來 */
+.toast { animation: toastin .28s cubic-bezier(.3,1.5,.5,1); } @keyframes toastin { from { opacity: 0; transform: translateX(-50%) translateY(18px) scale(.9); } to { opacity: 1; transform: translateX(-50%); } }
+.toast img { animation: pop .34s .06s backwards; }
+/* 輸入框：對焦有光圈 */
+.fld, .amtbox, textarea { transition: box-shadow .14s; } .fld:focus, textarea:focus, .amtbox:focus-within { outline: none; box-shadow: 0 0 0 3px rgba(74,120,176,.2), var(--sh1); }
+/* 主按鈕：可以按的時候更有份量 */
+.sheet-f .btn:not([disabled]):not(.ghost) { box-shadow: 0 8px 18px -10px rgba(63,111,169,.75); } .btn[disabled] { box-shadow: none; }
+.dialog { animation: pop .2s cubic-bezier(.3,1.5,.5,1); } .hero .masc { animation: bob 3.6s ease-in-out infinite; } @keyframes bob { 50% { transform: translateY(-4px); } }
+.alerts .adot.warn { animation: pulse 1.6s ease-in-out infinite; } @keyframes pulse { 50% { box-shadow: 0 0 0 5px rgba(245,158,11,.22); } }
