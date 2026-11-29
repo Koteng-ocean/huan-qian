@@ -195,7 +195,7 @@ export function summarize(entries, people, rate) {
   };
   const bump = (o, id, c) => { if (id in o) o[id] += c; };
   for (const e of entries) {
-    if (e.deleted || e.type === 'todo' || e.type === 'draft') continue;
+    if (e.deleted || !['expense', 'fundIn', 'transfer', 'personal'].includes(e.type)) continue;
     if (e.type === 'personal') {
       const c = toCents(e.amount, e.currency, rate);
       bump(S.personal, e.owner, c);
