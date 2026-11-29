@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=13';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=13';
-import { createStore, newId } from './store.js?v=13';
-import { avatarSVG } from './avatars.js?v=13';
-import { iconSVG } from './icons.js?v=13';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=13';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=14';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=14';
+import { createStore, newId } from './store.js?v=14';
+import { avatarSVG } from './avatars.js?v=14';
+import { iconSVG } from './icons.js?v=14';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=14';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -766,6 +766,11 @@ function Home({ ctx }) {
 
     ${/* ③ 想做什麼，一點就到 */ ''}
     <div class="card qgrid">${[['add', STK.calc, '記一筆分帳'], ['draft', STK.read, '先拍再分'], ['fundOut', STK.piggy, '公費請款'], ['transfer', STK.bag, '還錢・收錢'], ['personal', STK.shop, '個人花費'], ['tax', STK.wallet, '退稅收據'], ['shops', STK.rich, '優惠券'], ['me', STK.think, '代辦清單']].map(([k, img, t]) => html`<button class="qi" key=${k} onClick=${() => (k === 'me' ? ctx.go('me') : ctx.open({ k }))}><span class="qim"><img src=${img} alt="" /></span><span>${t}</span></button>`)}</div>
+
+    <button class="card spent" onClick=${() => ctx.go('me')}><img src=${STK.shop} alt="" /><div class="grow"><div class="sm ink2">這趟日本我已經花了</div>
+      <div class="num sbig">${money(S.spent[me] + S.personal[me], cur)}<span class="xs ink2">　≈ ${money(S.spent[me] + S.personal[me], other(cur))}</span></div>
+      <div class="xs ink2">團體分攤 ${money(S.spent[me], cur)}　·　個人 ${money(S.personal[me], cur)}</div>
+      <div class="scheer">加油 👏 儘量買。難得來一次！</div></div><span class="chev">›</span></button>
 
     ${drafts.length > 0 && html`<div class="sec"><div class="sec-h"><h2>還沒分的收據<span class="en">${drafts.length} 張</span></h2></div>
       <div class="hscroll drafts">${drafts.map(dr => html`<div class="draft" key=${dr.id}>${dr.img ? html`<${Photo} ctx=${ctx} id=${dr.img} />` : html`<div class="photo ph">沒有照片</div>`}
