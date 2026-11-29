@@ -22,7 +22,7 @@ export const CONFIG = {
     { id: 'p02', name: '劉承翰' },
     { id: 'p03', name: '劉齡煜' },
     { id: 'p04', name: '吳依安' },
-    { id: 'p05', name: '張翔騫' },
+    { id: 'p05', name: '韋翔騫' },
     { id: 'p06', name: '張芷藍' },
     { id: 'p07', name: '張集嘉' },
     { id: 'p08', name: '朱軒立' },
