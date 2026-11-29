@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=29';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=29';
-import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=29';
-import { avatarSVG } from './avatars.js?v=29';
-import { iconSVG } from './icons.js?v=29';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=29';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=30';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=30';
+import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=30';
+import { avatarSVG } from './avatars.js?v=30';
+import { iconSVG } from './icons.js?v=30';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=30';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -27,19 +27,21 @@ function Num({ c, cur }) {
 }
 // 犀牛的碎碎念：動作完成時，跟著通知冒一句話
 const SAY = {
-  owe: ['你會還錢吧？', '我是可以相信你的吧？', '你不會跟季妏一樣欠了一年又一年吧？', '帳我記著了，跑不掉的。'],
-  lend: ['他們會還錢吧？', '放心，我幫你盯著他們。', '誰欠你的，我都記得。'],
-  food: ['你說你只吃了一碗粉？'],
-  ack: ['我是可以相信你的吧？', '確認了就不能賴囉。', '你會還錢吧？'],
-  dispute: ['你說你只吃了一碗粉？', '有話好好說，我幫你傳達。'],
-  repay: ['看吧，我就說可以相信你。', '還錢的人最帥了。', '這筆清了，一身輕。'],
-  treat: ['請客的人說話最大聲。', '大家快說謝謝！'],
-  fund: ['公費我看著，一毛都不會少。', '大家的錢，要花在刀口上。'],
-  personal: ['難得來一次，買！', '自己的錢自己花，我不管你。'],
-  draft: ['先放我這，晚上記得回來分。', '收據我顧著，你先去玩。'],
-  del: ['好，當作沒發生過。'],
-  tax: ['正本要留著，過海關要看。', '收據跟商品放一起，別拆封。'],
-  ok: ['存好了，放心。', '收到，交給我。'],
+  owe: ['你會還錢吧？', '我是可以相信你的吧？', '你不會跟季妏一樣欠了一年又一年吧？', '帳我記著了，跑不掉的。', '欠錢的時候最可愛，還錢的時候最帥。', '我先幫你記著，回台灣再算。',
+    '這筆我會一直記得，比你前任還記得清楚。', '錢可以晚點還，人不能不見喔。', '別擔心，欠的是錢不是人情。', '吃人嘴軟，記得還錢。', '你的信用，我先幫你保管。', '今天欠的，明天還，後天就是好朋友。'],
+  lend: ['他們會還錢吧？', '放心，我幫你盯著他們。', '誰欠你的，我都記得。', '你真是個好人，先記著。', '幫人墊錢的人，運氣都不會太差。', '債主大人請放心，我是你的眼線。',
+    '他們跑不掉的，我有名單。', '先付錢的人最大，今天你說了算。', '這筆我會在他們耳邊碎碎念。', '大方的人，回國會有好報。'],
+  food: ['你說你只吃了一碗粉？', '吃飽了嗎？吃飽才有力氣還錢。', '這頓好吃嗎？好吃就值得。', '胃滿足了，錢包要挺住。', '日本的飯真的比較香，對吧？'],
+  ack: ['我是可以相信你的吧？', '看過就算數囉。', '你會還錢吧？', '很好，你是個講信用的人。', '收到，你今天也很誠實。', '有你在，帳就清楚。'],
+  dispute: ['你說你只吃了一碗粉？', '有話好好說，我幫你傳達。', '吵架傷感情，算清楚就好。', '我先把你的心聲送過去了。', '有疑問就要問，這才是好朋友。'],
+  repay: ['看吧，我就說可以相信你。', '還錢的人最帥了。', '這筆清了，一身輕。', '還錢的樣子，閃閃發光。', '感情又更好了一點。', '世界又和平了一點點。', '你是我心目中的模範團員。'],
+  treat: ['請客的人說話最大聲。', '大家快說謝謝！', '你今天就是大家的天。', '這種朋友，要多交幾個。', '請客的人，晚上會夢到富士山。'],
+  fund: ['公費我看著，一毛都不會少。', '大家的錢，要花在刀口上。', '公費池又動了一下。', '團結力量大，公費也是。', '管錢的人最辛苦，記得謝謝他。'],
+  personal: ['難得來一次，買！', '自己的錢自己花，我不管你。', '喜歡就買，回去就不一定有了。', '這是投資，不是花錢。', '行李箱還裝得下嗎？', '買了就不後悔，不買才會。'],
+  draft: ['先放我這，晚上記得回來分。', '收據我顧著，你先去玩。', '先玩再說，帳等一下算。', '收據收好了，晚上見。'],
+  tax: ['正本要留著，過海關要看。', '收據跟商品放一起，別拆封。', '退稅退得好，回家吃得飽。', '機場先過海關再託運喔。'],
+  del: ['好，當作沒發生過。', '刪掉了，什麼都沒看到。', '這筆就讓它隨風而去吧。'],
+  ok: ['存好了，放心。', '收到，交給我。', '一切都在我的掌握之中。', '記帳的人最可靠了。', '今天也是認真記帳的一天。', '你記帳的樣子很有擔當。'],
 };
 let lastSay = '';
 function sayFor(t, me) {
