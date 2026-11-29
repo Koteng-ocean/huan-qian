@@ -734,3 +734,34 @@ html, body { overscroll-behavior-y: contain; }
 .whoami .credit img { width: 54px; margin-bottom: 6px; }
 @media (max-height: 640px) { .whoami { justify-content: flex-start; padding-bottom: 28px; } .whoami img.m { width: 104px; } .whoami .credit { position: static; margin-top: 26px; } }
 body:has(.whoami)::after { display: none; }
+
+/* ════════ v23：對齊、比例、順序整理 ════════ */
+/* 統一左右邊界：頁面與所有彈出視窗都是 18px */
+.sheet-b { padding: 6px 18px 22px; } .sheet-h { padding-left: 18px; padding-right: 18px; } .sheet-f { padding-left: 18px; padding-right: 18px; }
+/* 統一區塊節奏：區塊間 24、標題到內容 10、卡片內距 16 */
+.sec { margin-top: 24px; } .sec-h { margin-bottom: 10px; min-height: 30px; align-items: center; } .lbl { margin-top: 20px; margin-bottom: 8px; }
+.card { padding: 16px; border-radius: 22px; } .list { border-radius: 22px; } .list .item, .list .ackrow { padding: 14px 16px; min-height: 68px; }
+.item .ico, .rowmain .ico { width: 44px; height: 44px; border-radius: 14px; flex: none; } .item .amt { text-align: right; flex: none; }
+.item .t { font-size: 15.5px; line-height: 1.35; } .item .s { font-size: 12.5px; line-height: 1.45; margin-top: 2px; }
+/* 首頁各卡片同寬同距 */
+.hero, .alerts, .qgrid, .spent, .fundline, .a2 { margin-top: 14px; margin-bottom: 0; } .page > .hero:first-child, .banner + .hero { margin-top: 10px; }
+.spent { padding: 16px; } .fundline { min-height: 56px; }
+/* 還沒分的收據：一張時橫向滿版，多張才橫向滑動 */
+.drafts .draft { width: 200px; padding: 12px; } .drafts .draft:only-child { width: 100%; display: grid; grid-template-columns: 96px 1fr; column-gap: 14px; align-items: center; }
+.drafts .draft:only-child .photo { grid-row: 1 / span 3; height: 96px; max-height: 96px; } .drafts .draft:only-child .dt { align-self: end; } .drafts .draft:only-child .row { margin-top: 6px !important; }
+/* 表單裡的照片：不要頂到邊、不要過高 */
+.sheet-b .photo { max-height: 220px; border-radius: 18px; display: block; }
+/* 公費：還沒繳的人排成整齊三欄 */
+.whogrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 8px; } .whogrid .who { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; } .whogrid .who .av { flex: none; }
+@media (max-width: 350px) { .whogrid { grid-template-columns: repeat(2, 1fr); } }
+/* 說明步驟：收進卡片、右邊留白 */
+.gstep { padding: 14px 4px 14px 0; gap: 14px; } .gstep > div { min-width: 0; } .gstep p { margin-top: 3px; }
+/* 付款方式選項：選中時圖示反白 */
+.opt { padding: 14px; gap: 14px; align-items: center; } .opt.on > i { color: #fff; } .opt.on > i svg { color: #fff; stroke: #fff; }
+/* 兩顆並排的按鈕等高等寬 */
+.sheet-f .row > .btn, .two > .btn, .two > button { height: 50px; } .two { gap: 10px; }
+/* 人頭列：第一個不要貼邊被裁 */
+.prow, .hscroll { scroll-padding-left: 18px; }
+/* 統計小方塊等高 */
+.stat3 > * { min-height: 68px; display: flex; flex-direction: column; justify-content: center; }
+.top .grow { min-width: 0; } .top .by { white-space: nowrap; overflow: hidden; text-overflow: clip; } @media (max-width: 380px) { .top .by { letter-spacing: .08em; font-size: 9.5px; } }

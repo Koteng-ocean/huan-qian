@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=22';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=22';
-import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=22';
-import { avatarSVG } from './avatars.js?v=22';
-import { iconSVG } from './icons.js?v=22';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=22';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=23';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=23';
+import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=23';
+import { avatarSVG } from './avatars.js?v=23';
+import { iconSVG } from './icons.js?v=23';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=23';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -818,16 +818,16 @@ function Home({ ctx }) {
     ${/* ③ 想做什麼，一點就到 */ ''}
     <div class="card qgrid">${[['add', STK.calc, '記一筆分帳'], ['draft', STK.read, '先拍再分'], ['fundOut', STK.piggy, '公費請款'], ['transfer', STK.bag, '還錢・收錢'], ['personal', STK.shop, '個人花費'], ['tax', STK.wallet, '退稅收據'], ['shops', STK.rich, '優惠券'], ['me', STK.think, '代辦清單']].map(([k, img, t]) => html`<button class="qi" key=${k} onClick=${() => (k === 'me' ? ctx.go('me') : ctx.open({ k }))}><span class="qim"><img src=${img} alt="" /></span><span>${t}</span></button>`)}</div>
 
-    <button class="card spent" onClick=${() => ctx.go('me')}><img src=${STK.shop} alt="" /><div class="grow"><div class="sm ink2">這趟日本我已經花了</div>
-      <div class="num sbig"><${Num} c=${S.spent[me] + S.personal[me]} cur=${cur} /><span class="xs ink2">　≈ ${money(S.spent[me] + S.personal[me], other(cur))}</span></div>
-      <div class="xs ink2">團體分攤 ${money(S.spent[me], cur)}　·　個人 ${money(S.personal[me], cur)}</div>
-      <div class="scheer">加油 👏 儘量買。難得來一次！</div></div><span class="chev">›</span></button>
-
     ${drafts.length > 0 && html`<div class="sec"><div class="sec-h"><h2>還沒分的收據<span class="en">${drafts.length} 張</span></h2></div>
       <div class="hscroll drafts">${drafts.map(dr => html`<div class="draft" key=${dr.id}>${dr.img ? html`<${Photo} ctx=${ctx} id=${dr.img} />` : html`<div class="photo ph">沒有照片</div>`}
         <div class="dt ell">${dr.note || '還沒寫是什麼'}</div><div class="ds ell">${nameOf(dr.payer || dr.by)} 付${dr.amount ? ` · ${disp(dr.amount, 'JPY')}` : ''} · ${dayLabel(dr.date).md}</div>
         <div class="row" style="gap:6px;margin-top:8px"><button class="btn sm2 grow" onClick=${() => ctx.open({ k: 'add', preset: { img: dr.img, title: dr.note, amount: dr.amount, payer: dr.payer, date: dr.date, draftId: dr.id } })}>開始分</button>
           ${dr.by === me && html`<button class="mini" aria-label="刪除這張" onClick=${() => ctx.confirm({ text: '不分了，刪掉這張收據嗎？', ok: '刪除', img: STK.gasp, onOk: () => ctx.act.doneDraft(dr.id) })}>刪</button>`}</div></div>`)}</div></div>`}
+    <button class="card spent" onClick=${() => ctx.go('me')}><img src=${STK.shop} alt="" /><div class="grow"><div class="sm ink2">這趟日本我已經花了</div>
+      <div class="num sbig"><${Num} c=${S.spent[me] + S.personal[me]} cur=${cur} /><span class="xs ink2">　≈ ${money(S.spent[me] + S.personal[me], other(cur))}</span></div>
+      <div class="xs ink2">團體分攤 ${money(S.spent[me], cur)}　·　個人 ${money(S.personal[me], cur)}</div>
+      <div class="scheer">加油 👏 儘量買。難得來一次！</div></div><span class="chev">›</span></button>
+
     ${!fin && S.fundIn > 0 && html`<button class="card row fundline" onClick=${() => ctx.go('fund')}><span class="ico c-fund sm"><${Ico} n="fund" /></span><span class="grow sm">公費池還能用 <b class="num">${money(S.fundIn - S.fundOut, cur)}</b>${held >= 100 ? html`　·　我保管 <b class="num">${money(held, cur)}</b>` : fundLeft ? html`　·　我的份還有 <b class="num">${money(fundLeft, cur)}</b>` : ''}</span><span class="chev">›</span></button>`}
 
     ${!group.length && html`<div class="card how"><div class="serif" style="font-size:16px">三步驟，大家一起分帳</div>
@@ -876,7 +876,7 @@ function FundTab({ ctx }) {
         <div class="amt"><b>${money(cents, cur)}</b></div><button class="btn sm2" onClick=${() => ctx.confirm({ text: `公費管理人已經把 ${money(cents, 'JPY')}（≈ ${money(cents, 'TWD')}）交給 ${nameOf(id)} 了嗎？`, ok: '已發款', img: STK.coin, onOk: () => ctx.act.reimburse(e, id, cents) })}>已發款</button></div>`)}</div></div>`}
 
     ${unpaid.length > 0 && html`<div class="sec"><div class="sec-h"><h2>還沒繳公費<span class="en">${unpaid.length} 人次</span></h2></div>
-      <div class="card"><div class="row wrap" style="gap:8px 12px">${unpaid.slice(0, 24).map(({ e, id }) => html`<button class="who" key=${e.id + id} onClick=${() => ctx.open({ k: 'detail', id: e.id })}><${Av} id=${id} />${nameOf(id)}</button>`)}</div>
+      <div class="card"><div class="whogrid">${unpaid.slice(0, 24).map(({ e, id }) => html`<button class="who" key=${e.id + id} onClick=${() => ctx.open({ k: 'detail', id: e.id })}><${Av} id=${id} />${nameOf(id)}</button>`)}</div>
         <p class="xs ink2" style="margin-top:8px">收到錢之後，點進那次「收公費」幫他打勾。</p></div></div>`}
 
     <div class="sec"><div class="sec-h"><h2>收支紀錄<span class="en">History</span></h2></div>
@@ -997,16 +997,20 @@ function MeTab({ ctx }) {
     <div class="sec"><div class="sec-h"><h2>個人記帳<span class="en">不用分的自己花費</span></h2><button class="link" onClick=${() => ctx.open({ k: 'personal' })}>＋ 記個人花費</button></div>
       ${mineP.length ? html`<div class="list">${mineP.map(e => html`<${EntryRow} e=${e} ctx=${ctx} key=${e.id} />`)}</div>`
         : html`<div class="card row"><img src=${STK.shop} alt="" style="width:86px" /><div class="sm ink2">自己買的藥妝、伴手禮記在這裡。<br />不用跟別人分的花費，不會算進大家的分帳。</div></div>`}</div>
-    <div class="sec"><div class="list">
+    <div class="sec"><div class="sec-h"><h2>旅途小工具<span class="en">退稅、優惠券、還款</span></h2></div><div class="list">
       <button class="item" onClick=${() => ctx.open({ k: 'tax' })}><div class="ico c-shop"><${Ico} n="shop" /></div><div class="grow"><div class="t">退稅收據</div><div class="s">免稅收據備份、離境檢查表、新制說明</div></div><span class="mute">›</span></button>
       <button class="item" onClick=${() => ctx.open({ k: 'shops' })}><div class="ico c-fund"><${Ico} n="coin" /></div><div class="grow"><div class="t">優惠券・退稅公司</div><div class="s">唐吉訶德、Bic 等條碼，各家退稅手續費</div></div><span class="mute">›</span></button>
-      <button class="item" onClick=${() => ctx.open({ k: 'guide' })}><div class="ico c-other"><${Ico} n="guide" /></div><div class="grow"><div class="t">怎麼分帳</div><div class="s">誰記、怎麼記、公費與清算的說明</div></div><span class="mute">›</span></button>
+      <button class="item" onClick=${() => ctx.open({ k: 'transfer' })}><div class="ico c-tr"><${Ico} n="tr" /></div><div class="grow"><div class="t">登記還款／私下借錢</div><div class="s">有人先還錢了，記一下</div></div><span class="mute">›</span></button>
+    </div></div>
+    <div class="sec"><div class="sec-h"><h2>全團<span class="en">紀錄與說明</span></h2></div><div class="list">
       <button class="item" onClick=${() => ctx.open({ k: 'activity' })}><div class="ico c-transit"><${Ico} n="log" /></div><div class="grow"><div class="t">活動紀錄</div><div class="s">誰新增、修改、刪除了什麼</div></div><span class="mute">›</span></button>
       <button class="item" onClick=${ctx.act.copySummary}><div class="ico c-other"><${Ico} n="log" /></div><div class="grow"><div class="t">複製今日摘要</div><div class="s">貼到 LINE 群：今天花多少、誰還沒確認</div></div><span class="mute">›</span></button>
+      <button class="item" onClick=${() => ctx.open({ k: 'guide' })}><div class="ico c-other"><${Ico} n="guide" /></div><div class="grow"><div class="t">怎麼分帳</div><div class="s">誰記、怎麼記、公費與清算的說明</div></div><span class="mute">›</span></button>
+    </div></div>
+    <div class="sec"><div class="sec-h"><h2>備份<span class="en">怕帳不見就存一份</span></h2></div><div class="list">
       <button class="item" onClick=${() => ctx.act.exportAll('csv')}><div class="ico c-stay"><${Ico} n="check" /></div><div class="grow"><div class="t">下載全部紀錄</div><div class="s">Excel 可開的 CSV，每晚存一份當備份</div></div><span class="mute">›</span></button>
       <button class="item" onClick=${() => ctx.act.exportAll('json')}><div class="ico c-stay"><${Ico} n="cloud" /></div><div class="grow"><div class="t">下載完整備份</div><div class="s">含修改紀錄的原始檔，出問題時給柯騰還原用</div></div><span class="mute">›</span></button>
       <button class="item" onClick=${() => ctx.open({ k: 'snaps' })}><div class="ico c-stay"><${Ico} n="cloud" /></div><div class="grow"><div class="t">自動備份</div><div class="s">這支手機每天自動存一份，保留 6 天</div></div><span class="mute">›</span></button>
-      <button class="item" onClick=${() => ctx.open({ k: 'transfer' })}><div class="ico c-tr"><${Ico} n="tr" /></div><div class="grow"><div class="t">登記還款／私下借錢</div><div class="s">有人先還錢了，記一下</div></div><span class="mute">›</span></button>
     </div></div>
     <div class="credit"><img src="assets/ktw-badgemark-slate.png" alt="KTeystoneWorks" /><div class="wm">KTeystoneWorks</div>出品・設計　柯騰<br />匯率鎖定 ¥100 = NT$${(RATE * 100).toFixed(2)}（${CONFIG.rateDate}）<br />${ctx.store.cloud ? (ctx.store.status === 'online' ? '☁︎ 已連線，全員同步中' : '☁︎ 連線中斷，恢復後自動同步') : '單機試用模式'}</div>
   </div>`;
