@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=23';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=23';
-import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=23';
-import { avatarSVG } from './avatars.js?v=23';
-import { iconSVG } from './icons.js?v=23';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=23';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=24';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=24';
+import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=24';
+import { avatarSVG } from './avatars.js?v=24';
+import { iconSVG } from './icons.js?v=24';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=24';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -24,6 +24,30 @@ function Num({ c, cur }) {
     const step = t => { const k = Math.min(1, (t - t0) / 240), e = 1 - Math.pow(1 - k, 3); setV(k < 1 ? Math.round((a + (b - a) * e) / 100) * 100 : b); if (k < 1) raf = requestAnimationFrame(step); else from.current = b; };
     raf = requestAnimationFrame(step); return () => { cancelAnimationFrame(raf); from.current = b; }; }, [c]);
   return money(v, cur);
+}
+// 犀牛的碎碎念：動作完成時，跟著通知冒一句話
+const SAY = {
+  owe: ['你會還錢吧？', '我是可以相信你的吧？', '你不會跟季妏一樣欠了一年又一年吧？', '帳我記著了，跑不掉的。'],
+  lend: ['他們會還錢吧？', '放心，我幫你盯著他們。', '誰欠你的，我都記得。'],
+  food: ['你說你只吃了一碗粉？'],
+  ack: ['我是可以相信你的吧？', '確認了就不能賴囉。', '你會還錢吧？'],
+  dispute: ['你說你只吃了一碗粉？', '有話好好說，我幫你傳達。'],
+  repay: ['看吧，我就說可以相信你。', '還錢的人最帥了。', '這筆清了，一身輕。'],
+  treat: ['請客的人說話最大聲。', '大家快說謝謝！'],
+  fund: ['公費我看著，一毛都不會少。', '大家的錢，要花在刀口上。'],
+  personal: ['難得來一次，買！', '自己的錢自己花，我不管你。'],
+  draft: ['先放我這，晚上記得回來分。', '收據我顧著，你先去玩。'],
+  del: ['好，當作沒發生過。'],
+  tax: ['正本要留著，過海關要看。', '收據跟商品放一起，別拆封。'],
+  ok: ['存好了，放心。', '收到，交給我。'],
+};
+let lastSay = '';
+function sayFor(t, me) {
+  if (/複製|下載|失敗|不能|不支援|存不下|上傳|讀不到/.test(t.text || '')) return '';
+  let pool = (SAY[t.k] || SAY.ok).slice();
+  if (t.food && (t.k === 'owe' || t.k === 'lend' || t.k === 'ok')) pool = pool.concat(SAY.food);
+  if (me === 'p12') pool = pool.map(x => (x.includes('季妏') ? '季妏，這次不會又一年了吧？' : x)); // 本人看到的版本
+  pool = pool.filter(x => x !== lastSay); lastSay = pool[Math.floor(Math.random() * pool.length)] || ''; return lastSay;
 }
 let CONFIRM = () => {}; // 由 App 接上確認視窗
 let BACK = null; // 記一筆填到一半時，返回鍵先問要不要放棄
@@ -469,7 +493,7 @@ function DraftSheet({ ctx, onClose }) {
   const set = p => setD(o => ({ ...o, ...p }));
   const [busy, setBusy] = useState(false);
   const err = busy ? '照片上傳中…' : !d.img && !d.note.trim() && !num(d.amount) ? '拍張收據，或至少寫一句是什麼' : '';
-  const save = () => { const now = Date.now(); ctx.act.saveEntry({ id: newId(), type: 'draft', by: ctx.me, at: now, upd: now, date: today(), note: d.note.trim(), payer: d.payer, ...(num(d.amount) ? { amount: num(d.amount), currency: 'JPY' } : {}), ...(d.img ? { img: d.img } : {}) }); ctx.toast('先收好了，有空再分', STK.yay); onClose(); };
+  const save = () => { const now = Date.now(); ctx.act.saveEntry({ id: newId(), type: 'draft', by: ctx.me, at: now, upd: now, date: today(), note: d.note.trim(), payer: d.payer, ...(num(d.amount) ? { amount: num(d.amount), currency: 'JPY' } : {}), ...(d.img ? { img: d.img } : {}) }); ctx.toast('收據先收好了！', STK.read, 'draft'); onClose(); };
   return html`<${Sheet} title="先拍起來，晚點再分" modal guard=${!!(d.img || d.note.trim() || num(d.amount))} onClose=${onClose} full left="取消"
     footer=${html`<div class=${'hint' + (err ? '' : ' ok')}>${err || '會放在首頁「還沒分的收據」，大家都看得到，之後再點進去分'}</div><button class="btn" disabled=${!!err} onClick=${save}>先收著</button>`}>
     <div class="note">結帳當下來不及分？先拍收據、記一下誰付的，晚上回飯店再慢慢分。</div>
@@ -570,7 +594,7 @@ function TaxAddSheet({ ctx, edit, onClose }) {
   const [busy, setBusy] = useState(false);
   const err = busy ? '照片上傳中…' : !d.img && !d.shop.trim() ? '拍一張收據，或至少寫店名' : '';
   const back = () => ctx.open({ k: 'tax' });
-  const save = () => { const now = Date.now(); ctx.act.saveEntry({ id: edit ? edit.id : newId(), type: 'tax', owner: ctx.me, by: ctx.me, at: edit ? edit.at : now, upd: now, shop: d.shop.trim(), amount: num(d.amount), currency: 'JPY', method: d.method, note: d.note.trim(), st: d.st, date: d.date || today(), ...(d.img ? { img: d.img } : {}), ...(d.img2 ? { img2: d.img2 } : {}) }, edit); ctx.toast('存好了，正本要留著', STK.yay); back(); };
+  const save = () => { const now = Date.now(); ctx.act.saveEntry({ id: edit ? edit.id : newId(), type: 'tax', owner: ctx.me, by: ctx.me, at: edit ? edit.at : now, upd: now, shop: d.shop.trim(), amount: num(d.amount), currency: 'JPY', method: d.method, note: d.note.trim(), st: d.st, date: d.date || today(), ...(d.img ? { img: d.img } : {}), ...(d.img2 ? { img2: d.img2 } : {}) }, edit); ctx.toast('已經儲存了！', STK.wallet, 'tax'); back(); };
   return html`<${Sheet} title=${edit ? '免稅收據' : '存一張免稅收據'} modal guard=${!edit && !!(d.img || d.img2 || d.shop.trim() || num(d.amount) || d.note.trim())} onClose=${back} full left="返回"
     right=${edit && html`<button style="color:var(--minus)" onClick=${() => ctx.confirm({ text: '確定刪除這張免稅收據的紀錄？', ok: '刪除', img: STK.gasp, onOk: () => { ctx.act.removeEntry(edit); back(); } })}>刪除</button>`}
     footer=${html`<div class=${'hint' + (err ? '' : ' ok')}>${err || '只有你自己看得到。照片是備份，正本收據要留著'}</div><button class="btn" disabled=${!!err} onClick=${save}>${edit ? '儲存' : '存起來'}</button>`}>
@@ -1069,7 +1093,8 @@ function Main({ bookKey, onLock }) {
   const [cur, setCurS] = useState(() => lsGet('hym:cur2', 'JPY'));
   CUR = cur;
   const [tab, setTab] = useState('home');
-  const [sheet, setSheet] = useState(null), [dlg, setDlg] = useState(null), [toast, setToast] = useState(null);
+  const [sheet, setSheet] = useState(null), [dlg, setDlg] = useState(null), [toast, setToastRaw] = useState(null);
+  const setToast = t => setToastRaw(t ? { ...t, say: t.say === undefined ? sayFor(t, me) : t.say } : null);
   const [seen, setSeen] = useState(() => { try { return new Set(JSON.parse(lsGet('hym:seenIds', '[]'))); } catch { return new Set(); } });
   const [, tick] = useState(0);
   useEffect(() => { if (!store.pending) return; const t = setInterval(() => tick(x => x + 1), 4000); return () => clearInterval(t); }, [store.pending]);
@@ -1098,7 +1123,7 @@ function Main({ bookKey, onLock }) {
   const S = useMemo(() => summarize(all, P, RATE), [all]);
   const unread = useMemo(() => Object.values(store.logs || {}).some(l => l.by !== me && !seen.has(l.id)), [store.logs, seen, me]);
   useEffect(() => { if (toast) buzz([10, 36, 14]); }, [toast]);
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.undo ? 6000 : 1800); return () => clearTimeout(t); }, [toast]);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.undo ? 6000 : toast.say ? 2600 : 1800); return () => clearTimeout(t); }, [toast]);
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
 
   const log = (text, eid) => { const id = newId(); return { ['logs/' + id]: { id, at: Date.now(), by: me, text, ...(eid ? { eid } : {}) } }; };
@@ -1127,7 +1152,10 @@ function Main({ bookKey, onLock }) {
         store.write({ ...u, ...(text ? log(text, e.id) : {}) });
       }
       if (e.type === 'todo' || e.type === 'draft' || e.type === 'tax') return;
-      if (e.type !== 'transfer' || !e.settle) setToast({ text: prev ? '改好了' : e.treat ? '請客記下來了，帥！' : '記下來了', img: e.treat ? STK.heart : STK.yay });
+      if (e.type === 'transfer' && e.settle) return;
+      const d0 = isGroup(e) ? (effects(e, RATE).deltas[me] || 0) : 0;
+      const k = e.type === 'personal' ? 'personal' : e.type === 'transfer' ? 'repay' : e.type === 'fundIn' || e.fund ? 'fund' : e.treat ? 'treat' : d0 < 0 ? 'owe' : d0 > 0 ? 'lend' : 'ok';
+      setToast({ text: prev ? '改好了，已經儲存！' : e.treat ? '請客記下來了，帥！' : '已經儲存了！', k, food: e.cat === 'food', img: e.treat ? STK.heart : k === 'owe' ? STK.look : k === 'lend' ? STK.coin : k === 'repay' ? STK.cheer : k === 'fund' ? STK.piggy : k === 'personal' ? STK.shop : STK.yay });
     },
     copyText(text, okMsg) { const done = () => setToast({ text: okMsg || '複製好了', img: STK.read });
       const fb = () => { try { const ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done(); } catch { setToast({ text: '複製失敗，請再試一次', img: STK.gasp }); } };
@@ -1163,23 +1191,23 @@ function Main({ bookKey, onLock }) {
     toggleTodo(t) { store.write({ [`entries/${t.id}/done`]: t.done ? null : Date.now() }); },
     clearTodos(list) { const u = {}; for (const t of list) u[`entries/${t.id}/deleted`] = true; store.write(u); },
     removeEntry(e) { if (e.type === 'todo' || e.type === 'tax') { store.write({ [`entries/${e.id}/deleted`]: true }); return; } store.write({ [`entries/${e.id}/deleted`]: true, [`entries/${e.id}/upd`]: Date.now(), ...(!isGroup(e) ? {} : log(`刪除了${label(e)}`, e.id)) });
-      setToast({ text: '已刪除', img: STK.hide, undo: () => { store.write({ [`entries/${e.id}/deleted`]: null, [`entries/${e.id}/upd`]: Date.now(), ...(!isGroup(e) ? {} : log(`復原了${label(e)}`, e.id)) }); setToast({ text: '救回來了', img: STK.yay }); } }); },
-    dispute(e, text) { const did = newId(); store.write({ [`entries/${e.id}/disputes/${did}`]: { by: me, at: Date.now(), text, status: 'open' }, ...log(`對${label(e)}有異議：${text}`, e.id) }); setToast({ text: `已送出，${nameOf(e.by)} 打開就會看到`, img: STK.shock }); },
+      setToast({ text: '已刪除', k: 'del', img: STK.hide, undo: () => { store.write({ [`entries/${e.id}/deleted`]: null, [`entries/${e.id}/upd`]: Date.now(), ...(!isGroup(e) ? {} : log(`復原了${label(e)}`, e.id)) }); setToast({ text: '救回來了', img: STK.yay }); } }); },
+    dispute(e, text) { const did = newId(); store.write({ [`entries/${e.id}/disputes/${did}`]: { by: me, at: Date.now(), text, status: 'open' }, ...log(`對${label(e)}有異議：${text}`, e.id) }); setToast({ text: `異議送出了，${nameOf(e.by)} 打開就會看到`, k: 'dispute', img: STK.shock }); },
     resolve(e, did, status, reply) { store.write({ [`entries/${e.id}/disputes/${did}/status`]: status, [`entries/${e.id}/disputes/${did}/reply`]: (reply || '').trim() || null, [`entries/${e.id}/disputes/${did}/doneAt`]: Date.now(),
       ...log(`${status === 'accepted' ? '接受了' : '決定維持原樣，回覆'} ${nameOf(e.disputes[did].by)} 對${label(e)}的異議${reply ? '：' + reply.trim() : ''}`, e.id) }); },
-    ack(e) { store.write({ [`entries/${e.id}/acks/${me}`]: e.upd }); setToast({ text: '確認了', img: STK.yay }); },
-    reimburse(e, cid, cents) { const k = keeper || me; store.write({ [`entries/${e.id}/reimb/${cid}`]: k, ...log(`發了公費 ${money(cents, 'JPY')} 給 ${nameOf(cid)}（${meta(e).title}）`, e.id) }); setToast({ text: '已發款，公費池扣掉了', img: STK.coin }); },
+    ack(e) { store.write({ [`entries/${e.id}/acks/${me}`]: e.upd }); setToast({ text: '確認好了！', k: 'ack', img: STK.yay }); },
+    reimburse(e, cid, cents) { const k = keeper || me; store.write({ [`entries/${e.id}/reimb/${cid}`]: k, ...log(`發了公費 ${money(cents, 'JPY')} 給 ${nameOf(cid)}（${meta(e).title}）`, e.id) }); setToast({ text: '已發款，公費池扣掉了', k: 'fund', img: STK.coin }); },
     markPaid(e, ids, on) { const u = {}; for (const id of ids) u[`entries/${e.id}/shares/${id}`] = on ? (e.each || Object.values(e.shares)[0] || 0) : null; store.write({ ...u, ...log(on ? `收到 ${ids.length <= 3 ? ids.map(nameOf).join('、') : ids.length + ' 人'} 的公費` : `取消了 ${ids.map(nameOf).join('、')} 的已繳紀錄`, e.id) }); },
     setFinal(on) { const id = newId(); const plan = on ? settle(S.balance).transfers : null; store.write({ 'meta/final': on ? { at: Date.now(), by: me, sig: ledgerSig, plan: plan.length ? plan : null } : null, ['logs/' + id]: { id, at: Date.now(), by: me, text: on ? '啟動了大清算' : '把帳本切回旅途中模式' } }); },
-    ackAll(list) { const u = {}; for (const e of list) u[`entries/${e.id}/acks/${me}`] = e.upd; const id = newId(); u['logs/' + id] = { id, at: Date.now(), by: me, text: `確認了 ${list.length} 筆帳` }; store.write(u); setToast({ text: `確認了 ${list.length} 筆`, img: STK.yay }); },
+    ackAll(list) { const u = {}; for (const e of list) u[`entries/${e.id}/acks/${me}`] = e.upd; const id = newId(); u['logs/' + id] = { id, at: Date.now(), by: me, text: `確認了 ${list.length} 筆帳` }; store.write(u); setToast({ text: `${list.length} 筆都確認好了！`, k: 'ack', img: STK.yay }); },
     paySettle(t) { const f = store.meta.final; if (!f) return; const id = `st-${f.at.toString(36)}-${t.from}-${t.to}`; if (store.entries[id] && !store.entries[id].deleted) return;
-      const now = Date.now(); store.write({ ['entries/' + id]: { id, type: 'transfer', at: now, by: me, upd: now, title: '清算付款', from: t.from, to: t.to, currency: 'JPY', amount: t.amount, date: today(), settle: true }, ...log(`清算付款：${nameOf(t.from)} 給 ${nameOf(t.to)} ¥${fmt(t.amount)}`, id) }); setToast({ text: '收到，帳清了一筆', img: STK.cheer }); },
+      const now = Date.now(); store.write({ ['entries/' + id]: { id, type: 'transfer', at: now, by: me, upd: now, title: '清算付款', from: t.from, to: t.to, currency: 'JPY', amount: t.amount, date: today(), settle: true }, ...log(`清算付款：${nameOf(t.from)} 給 ${nameOf(t.to)} ¥${fmt(t.amount)}`, id) }); setToast({ text: '收到，帳清了一筆！', k: 'repay', img: STK.cheer }); },
     pressSettle() { const recent = Object.values(store.logs || {}).some(l => l.by === me && l.kind === 'settle' && Date.now() - l.at < 3600e3); if (!recent) { const id = newId(); store.write({ ['logs/' + id]: { id, at: Date.now(), by: me, kind: 'settle', text: '按下了大清算，偷看了傲人成績' } }); } },
   };
   const setMe = id => { const first = !Object.values(store.logs || {}).some(l => l.by === id); lsSet('hym:me', id); setMeS(id);
     if (first) { const lid = 'join-' + id; store.write({ ['logs/' + lid]: { id: lid, at: Date.now(), by: id, text: '加入了帳本' } }); } };
   useEffect(() => { if (me && !lsGet('hym:guide', '')) { lsSet('hym:guide', '1'); setSheet({ k: 'guide' }); } }, [me]);
-  const ctx = { store, me, cur, all, S, act, final, keeper, plan, stale: final && fmeta.sig !== ledgerSig, show: e => disp(entryAmount(e), e.currency), open: setSheet, go: setTab, confirm: setDlg, toast: (text, img) => setToast({ text, img }) };
+  const ctx = { store, me, cur, all, S, act, final, keeper, plan, stale: final && fmeta.sig !== ledgerSig, show: e => disp(entryAmount(e), e.currency), open: setSheet, go: setTab, confirm: setDlg, toast: (text, img, k) => setToast({ text, img, k }) };
 
   if (!me) return html`<${WhoAmI} onPick=${setMe} />`;
   if (sheet && sheet.k === 'who') return html`<${WhoAmI} current=${me} onPick=${id => { setMe(id); setSheet(null); }} onClose=${() => setSheet(null)} />`;
@@ -1214,7 +1242,7 @@ function Main({ bookKey, onLock }) {
       <div class="two">${dlg.onOk && html`<button class="btn ghost sm2" style="width:100%" onClick=${() => setDlg(null)}>取消</button>`}<button class="btn sm2" style=${'width:100%' + (dlg.onOk ? '' : ';grid-column:1/-1')} onClick=${() => { const f = dlg.onOk; setDlg(null); f && f(); }}>${dlg.ok || '好'}</button></div></div></div>`}
     ${menu && html`<div class="veil" style="z-index:60" onClick=${() => setMenu(false)}><div class="sheet" onClick=${e => e.stopPropagation()}><div class="sheet-h"><button onClick=${() => setMenu(false)}>關閉</button><h2>要記什麼？</h2><button aria-hidden="true"></button></div>
       <div class="sheet-b"><div class="list">${[['draft', 'camera', 'c-other', '先拍起來，晚上再分', '拍下收據先收著'], ['add', 'food', 'c-food', '記一筆分帳', '剛結帳、幫人先付'], ['fundOut', 'fund', 'c-fund', '公費請款', '門票、計程車、一起煮飯'], ['transfer', 'tr', 'c-tr', '還錢・收錢', '私下把錢給了誰'], ['personal', 'shop', 'c-shop', '個人花費', '自己的，不用分'], ['tax', 'coin', 'c-fund', '退稅收據', '免稅收據拍照備份']].map(([k, ic, c, t, d]) => html`<button class="item" key=${k} onClick=${() => { setMenu(false); setSheet({ k }); }}><div class=${'ico ' + c}><${Ico} n=${ic} /></div><div class="grow"><div class="t">${t}</div><div class="s">${d}</div></div><span class="chev">›</span></button>`)}</div></div></div></div>`}
-    ${toast && html`<div class=${'toast' + (toast.undo ? ' act' : '')} role="status">${toast.img && html`<img src=${toast.img} alt="" />`}${toast.text}${toast.undo && html`<button onClick=${toast.undo}>復原</button>`}</div>`}`;
+    ${toast && html`<div class=${'toast' + (toast.undo ? ' act' : '') + (toast.say ? ' talk' : '')} role="status" key=${toast.text + toast.say}>${toast.img && html`<img src=${toast.img} alt="" />`}<div class="tt"><b>${toast.text}</b>${toast.say && html`<span>「${toast.say}」</span>`}</div>${toast.undo && html`<button onClick=${toast.undo}>復原</button>`}</div>`}`;
 }
 render(html`<${App} />`, document.getElementById('app'));
 

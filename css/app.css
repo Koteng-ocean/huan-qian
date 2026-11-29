@@ -765,3 +765,9 @@ body:has(.whoami)::after { display: none; }
 /* 統計小方塊等高 */
 .stat3 > * { min-height: 68px; display: flex; flex-direction: column; justify-content: center; }
 .top .grow { min-width: 0; } .top .by { white-space: nowrap; overflow: hidden; text-overflow: clip; } @media (max-width: 380px) { .top .by { letter-spacing: .08em; font-size: 9.5px; } }
+
+/* v24：完成通知——犀牛會說話 */
+.toast .tt { display: flex; flex-direction: column; min-width: 0; text-align: left; } .toast .tt b { font-weight: 700; font-size: 14.5px; line-height: 1.35; } .toast .tt span { font-size: 13px; line-height: 1.45; opacity: .92; margin-top: 1px; }
+.toast.talk { align-items: center; gap: 10px; padding: 10px 18px 10px 10px; border-radius: 24px; background: #fff; color: var(--navy); box-shadow: 0 0 0 1px rgba(30,50,80,.06), 0 16px 34px -14px rgba(30,50,80,.45); width: max-content; max-width: min(calc(100vw - 32px), 360px); }
+.toast.talk img { width: 58px; flex: none; margin: -4px 0; } .toast.talk .tt b { font-size: 15.5px; color: var(--plus); } .toast.talk .tt span { color: var(--ink); opacity: 1; font-size: 13.5px; }
+.toast.talk.act button { background: var(--soft); color: var(--slate); }
