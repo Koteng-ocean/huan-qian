@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=14';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=14';
-import { createStore, newId } from './store.js?v=14';
-import { avatarSVG } from './avatars.js?v=14';
-import { iconSVG } from './icons.js?v=14';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=14';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=15';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=15';
+import { createStore, newId } from './store.js?v=15';
+import { avatarSVG } from './avatars.js?v=15';
+import { iconSVG } from './icons.js?v=15';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=15';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -988,10 +988,21 @@ function App() {
   const [seen, setSeen] = useState(() => { try { return new Set(JSON.parse(lsGet('hym:seenIds', '[]'))); } catch { return new Set(); } });
   const [, tick] = useState(0);
   useEffect(() => { if (!store.pending) return; const t = setInterval(() => tick(x => x + 1), 4000); return () => clearInterval(t); }, [store.pending]);
-  const pushed = useRef(false), lp = useRef(null);
+  const pushed = useRef(false), lp = useRef(null), tabPushed = useRef(false), skipPop = useRef(0), nav = useRef({});
+  const [pull, setPull] = useState(0);
   const [menu, setMenu] = useState(false);
-  useEffect(() => { const on = () => { if (BACK && BACK()) { try { history.pushState({ sheet: 1 }, ''); } catch { /* ignore */ } return; } pushed.current = false; setSheet(null); setDlg(null); setMenu(false); }; window.addEventListener('popstate', on); return () => window.removeEventListener('popstate', on); }, []);
-  useEffect(() => { try { const open = !!(sheet || dlg || menu); if (open && !pushed.current) { history.pushState({ sheet: 1 }, ''); pushed.current = true; } else if (!open && pushed.current) { pushed.current = false; history.back(); } } catch { /* ignore */ } }, [sheet, dlg, menu]);
+  useEffect(() => { const on = () => { if (skipPop.current > 0) { skipPop.current--; return; } if (!nav.current.open && nav.current.tab !== 'home') { tabPushed.current = false; setTab('home'); window.scrollTo(0, 0); return; } if (BACK && BACK()) { try { history.pushState({ sheet: 1 }, ''); } catch { /* ignore */ } return; } pushed.current = false; setSheet(null); setDlg(null); setMenu(false); }; window.addEventListener('popstate', on); return () => window.removeEventListener('popstate', on); }, []);
+  useEffect(() => { try { const open = !!(sheet || dlg || menu); if (open && !pushed.current) { history.pushState({ sheet: 1 }, ''); pushed.current = true; } else if (!open && pushed.current) { pushed.current = false; skipPop.current++; history.back(); } } catch { /* ignore */ } }, [sheet, dlg, menu]);
+  nav.current = { open: !!(sheet || dlg || menu), tab };
+  // 返回手勢（Android）：在其他分頁時先回到「分帳」，不會直接離開
+  useEffect(() => { try { if (tab !== 'home' && !tabPushed.current) { history.pushState({ tab: 1 }, ''); tabPushed.current = true; } else if (tab === 'home' && tabPushed.current && !nav.current.open) { tabPushed.current = false; skipPop.current++; history.back(); } } catch { /* ignore */ } }, [tab]);
+  // 下拉更新：在頁面最上方往下拉，放開就重新整理
+  useEffect(() => { let y0 = null, d = 0;
+    const st = e => { y0 = (window.scrollY <= 0 && !nav.current.open && e.touches.length === 1) ? e.touches[0].clientY : null; d = 0; };
+    const mv = e => { if (y0 == null) return; d = e.touches[0].clientY - y0; if (window.scrollY > 0) { y0 = null; d = 0; setPull(0); return; } setPull(d > 12 ? Math.min(110, (d - 12) * 0.5) : 0); };
+    const en = () => { if (y0 != null && (d - 12) * 0.5 >= 64) { setPull(-1); setTimeout(() => location.reload(), 250); } else setPull(0); y0 = null; d = 0; };
+    window.addEventListener('touchstart', st, { passive: true }); window.addEventListener('touchmove', mv, { passive: true }); window.addEventListener('touchend', en); window.addEventListener('touchcancel', en);
+    return () => { window.removeEventListener('touchstart', st); window.removeEventListener('touchmove', mv); window.removeEventListener('touchend', en); window.removeEventListener('touchcancel', en); }; }, []);
   const all = useMemo(() => Object.entries(store.entries || {}).map(([id, e]) => norm({ ...e, id })).filter(e => e && e.type && e.at), [store.entries]);
   const fmeta = store.meta && store.meta.final, final = !!fmeta;
   // 帳本指紋：有人新增、修改、刪除（清算付款除外）就會變，用來提醒「清單要重算」
@@ -1064,6 +1075,7 @@ function App() {
       <div class="pill" role="group" aria-label="顯示幣別">${['JPY', 'TWD'].map(c => html`<button class=${cur === c ? 'on' : ''} onClick=${() => { setCurS(c); lsSet('hym:cur2', c); }}>${sym(c)}</button>`)}</div>
       <button class="iconbtn" aria-label="活動紀錄" onClick=${() => { const ids = Object.keys(store.logs || {}).sort().slice(-600); setSeen(new Set(ids)); lsSet('hym:seenIds', JSON.stringify(ids)); setSheet({ k: 'activity' }); }}>${I.bell}${unread && html`<i class="dot"></i>`}</button></header>
     ${tab === 'home' && html`<${Home} ctx=${ctx} />`}${tab === 'fund' && html`<${FundTab} ctx=${ctx} />`}${tab === 'settle' && html`<${SettleTab} ctx=${ctx} />`}${tab === 'me' && html`<${MeTab} ctx=${ctx} />`}
+    ${pull !== 0 && html`<div class=${'ptr' + (pull < 0 ? ' go' : pull >= 64 ? ' ok' : '')} style=${`transform:translate(-50%, ${pull < 0 ? 64 : pull}px)`}><i></i>${pull < 0 ? '更新中…' : pull >= 64 ? '放開就更新' : '往下拉更新'}</div>`}
     <nav class="tabs">${TABS.map(t => t ? html`<button key=${t[0]} class=${tab === t[0] ? 'on' : ''} onClick=${() => setTab(t[0])}>${t[2]}${t[1]}</button>`
       : html`<button key="add" aria-label="記一筆" onContextMenu=${e => e.preventDefault()} onPointerDown=${() => { lp.current = setTimeout(() => { lp.current = 'fired'; setMenu(true); }, 480); }} onPointerUp=${() => { if (lp.current !== 'fired') clearTimeout(lp.current); }} onPointerLeave=${() => { if (lp.current !== 'fired') clearTimeout(lp.current); }}
         onClick=${() => { if (lp.current === 'fired') { lp.current = null; return; } setSheet(tab === 'fund' ? { k: 'fundOut' } : { k: 'add' }); }}><span class="key">${I.key}</span><span class="keylbl">記一筆</span></button>`)}</nav>
