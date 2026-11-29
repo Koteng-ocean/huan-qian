@@ -160,7 +160,7 @@ export function debts(e, rate) {
   const pm = payMap(e);
   if (!pm) return [];
   const { sharesC } = effects(e, rate);
-  return Object.keys(pm).filter(id => pm[id] && pm[id] !== id).map(id => ({ from: id, to: pm[id], cents: sharesC[id] }));
+  return Object.keys(pm).filter(id => pm[id] && pm[id] !== id && sharesC[id] > 0).map(id => ({ from: id, to: pm[id], cents: sharesC[id] }));
 }
 /** 全團兩兩之間的私帳淨額：[{from, to, cents}]（from 要給 to），不含公費 */
 export function allPairs(entries, rate) {
