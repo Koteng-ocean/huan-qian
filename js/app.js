@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=18';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=18';
-import { createStore, newId } from './store.js?v=18';
-import { avatarSVG } from './avatars.js?v=18';
-import { iconSVG } from './icons.js?v=18';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=18';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=19';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=19';
+import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=19';
+import { avatarSVG } from './avatars.js?v=19';
+import { iconSVG } from './icons.js?v=19';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=19';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -15,6 +15,7 @@ const orig = (amt, cur) => sym(cur) + fmt(amt);
 const conv = (cents, cur) => (cur === 'JPY' ? cents / 100 : (cents / 100) * RATE);
 const money = (cents, cur) => (cents < 0 ? '−' : '') + sym(cur) + fmt(Math.abs(conv(cents, cur)));
 const other = c => (c === 'JPY' ? 'TWD' : 'JPY');
+let CONFIRM = () => {}; // 由 App 接上確認視窗
 let BACK = null; // 記一筆填到一半時，返回鍵先問要不要放棄
 let CUR = 'JPY'; // 目前畫面顯示的幣別（右上角切換）
 const disp = (amt, from) => money(toCents(amt, from, RATE), CUR);
@@ -89,11 +90,14 @@ const Av = ({ id, size }) => html`<span class="av" style=${size ? `width:${size}
 const Who = ({ id }) => html`<span class="who"><${Av} id=${id} /><span>${nameOf(id)}</span></span>`;
 const Avs = ({ ids, max = 6 }) => html`<span class="avs">${ids.slice(0, max).map(id => html`<${Av} id=${id} size=${24} key=${id} />`)}${ids.length > max && html`<span class="more">+${ids.length - max}</span>`}</span>`;
 
-function Sheet({ title, onClose, children, footer, full, left = '關閉', right, modal }) {
+function Sheet({ title, onClose, children, footer, full, left = '關閉', right, modal, guard }) {
   useEffect(() => { const o = document.body.style.overflow; document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = o; }; }, []);
-  return html`<div class="veil" onClick=${e => !modal && e.target === e.currentTarget && onClose()}>
+  const close = guard ? () => CONFIRM({ text: '放棄剛剛填的內容嗎？\n還沒存的不會留下來。', ok: '放棄', img: STK.gasp, onOk: onClose }) : onClose;
+  if (guard !== undefined) BACK = guard ? () => { close(); return true; } : null;
+  useEffect(() => () => { if (guard !== undefined) BACK = null; }, []);
+  return html`<div class="veil" onClick=${e => !modal && e.target === e.currentTarget && close()}>
     <div class=${'sheet' + (full ? ' full' : '')} role="dialog" aria-label=${title}>
-      <div class="sheet-h"><button onClick=${onClose}>${left}</button><h2>${title}</h2>${right || html`<button aria-hidden="true"></button>`}</div>
+      <div class="sheet-h"><button onClick=${close}>${left}</button><h2>${title}</h2>${right || html`<button aria-hidden="true"></button>`}</div>
       <div class="sheet-b">${children}</div>
       ${footer && html`<div class="sheet-f">${footer}</div>`}
     </div></div>`;
@@ -328,7 +332,7 @@ function FundInSheet({ ctx, edit, onClose }) {
     ctx.act.saveEntry(e, edit); onClose();
     if (!edit) ctx.open({ k: 'detail', id: e.id });
   };
-  return html`<${Sheet} title=${edit ? '修改這次收公費' : '發起收公費'} modal onClose=${onClose} full left="取消"
+  return html`<${Sheet} title=${edit ? '修改這次收公費' : '發起收公費'} modal guard=${!edit && num(d.each) > 0} onClose=${onClose} full left="取消"
     footer=${html`<div class=${'hint' + (err ? '' : ' ok')}>${err || `${d.expect.length} 人 × ${orig(each, d.currency)} = ${orig(each * d.expect.length, d.currency)}，交給 ${nameOf(d.collector)} 保管`}</div><button class="btn" disabled=${!!err} onClick=${save}>${edit ? '儲存修改' : '發起，開始收錢'}</button>`}>
     <div class="note">公費是大家先繳到一個池子，之後門票、計程車、一起煮飯這類「全員的花費」都從這裡出，不用每次分帳。</div>
     <div class="lbl">每人繳多少</div>
@@ -365,7 +369,7 @@ function FundOutSheet({ ctx, edit, preset, onClose }) {
     e.reimb = reimb;
     ctx.act.saveEntry(e, edit); onClose();
   };
-  return html`<${Sheet} title=${edit ? '修改公費支出' : '公費支出・請款'} modal onClose=${onClose} full left="取消"
+  return html`<${Sheet} title=${edit ? '修改公費支出' : '公費支出・請款'} modal guard=${!edit && !!(d.title.trim() || d.rows.some(r => num(r.amt) > 0))} onClose=${onClose} full left="取消"
     footer=${html`<div class=${'hint' + (err ? '' : ' ok')}>${err || `公費出 ${orig(total, d.currency)}，${d.people.length} 人分攤，每人約 ${orig(Math.floor(total / d.people.length), d.currency)}`}</div><button class="btn" disabled=${!!err} onClick=${save}>${edit ? '儲存修改' : '送出請款'}</button>`}>
     <div class="note">先自己墊錢買，再記在這裡向公費請款；${keeper ? html`找管理人 <b>${nameOf(keeper)}</b> 領錢` : '找公費管理人領錢'}，他按「已發款」就完成。</div>
     <div class="lbl">買了什麼</div>
@@ -403,7 +407,7 @@ function TransferSheet({ ctx, edit, preset, onClose }) {
     if (edit && edit.settle) e.settle = true;
     ctx.act.saveEntry(e, edit); onClose();
   };
-  return html`<${Sheet} title="登記轉帳／借還款" onClose=${onClose} full left="取消"
+  return html`<${Sheet} title="登記轉帳／借還款" guard=${!edit && !(preset && preset.amount) && num(d.amount) > 0} onClose=${onClose} full left="取消"
     footer=${html`<div class=${'hint' + (err ? '' : ' ok')}>${err || `${nameOf(d.from)} 給 ${nameOf(d.to)} ${orig(num(d.amount), d.currency)}`}</div><button class="btn" disabled=${!!err} onClick=${save}>記下來</button>`}>
     <p class="sm mute" style="margin:2px 2px 0">有人先還錢、或私下借錢想留紀錄時用；登記後會算進結算。</p>
     <div class="seg" style="margin-top:12px">${['還款', '借款', '代收代付'].map(n => html`<button type="button" class=${d.title === n ? 'on' : ''} onClick=${() => set({ title: n })}>${n}</button>`)}</div>
@@ -428,7 +432,7 @@ function shrinkImage(file) {
 function Photo({ ctx, id, onZoom }) {
   const [src, setSrc] = useState(null);
   useEffect(() => { let on = true; setSrc(null); ctx.store.getBlob(id).then(v => on && setSrc(v || '')); return () => { on = false; }; }, [id]);
-  return src ? html`<img class="photo" src=${src} alt="照片" onClick=${() => onZoom && onZoom(src)} />` : html`<div class="photo ph">${src === '' ? '照片讀不到（可能還沒連上網路）' : '照片載入中…'}</div>`;
+  return src ? html`<img class="photo" src=${src} alt="照片" onClick=${() => onZoom && onZoom(src)} />` : html`<div class="photo ph">${src === '' ? '照片還沒傳上來（拍的人有網路後就會出現）' : '照片載入中…'}</div>`;
 }
 function PhotoView({ ctx, id }) { const [zoom, setZoom] = useState(''); return html`<div style="margin-bottom:14px"><${Photo} ctx=${ctx} id=${id} onZoom=${setZoom} />${zoom && html`<div class="zoom" onClick=${() => setZoom('')}><img src=${zoom} alt="照片" /></div>`}</div>`; }
 function PhotoField({ ctx, value, onChange, onBusy, label = '加一張照片' }) {
@@ -438,7 +442,7 @@ function PhotoField({ ctx, value, onChange, onBusy, label = '加一張照片' })
     const f = ev.target.files && ev.target.files[0]; ev.target.value = '';
     if (!f) return;
     setBusy(true);
-    try { const data = await shrinkImage(f), id = newId(); if (await ctx.store.putBlob(id, data)) onChange(id); else ctx.toast('照片沒傳上去，等網路好一點再試', STK.gasp); }
+    try { const data = await shrinkImage(f), id = newId(); if (await ctx.store.putBlob(id, data)) onChange(id); else ctx.toast('照片存不下來，手機空間可能滿了', STK.gasp); }
     catch (e) { ctx.toast('這張圖片讀不到，換一張試試', STK.gasp); }
     setBusy(false);
   };
@@ -453,7 +457,7 @@ function DraftSheet({ ctx, onClose }) {
   const [busy, setBusy] = useState(false);
   const err = busy ? '照片上傳中…' : !d.img && !d.note.trim() && !num(d.amount) ? '拍張收據，或至少寫一句是什麼' : '';
   const save = () => { const now = Date.now(); ctx.act.saveEntry({ id: newId(), type: 'draft', by: ctx.me, at: now, upd: now, date: today(), note: d.note.trim(), payer: d.payer, ...(num(d.amount) ? { amount: num(d.amount), currency: 'JPY' } : {}), ...(d.img ? { img: d.img } : {}) }); ctx.toast('先收好了，有空再分', STK.yay); onClose(); };
-  return html`<${Sheet} title="先拍起來，晚點再分" modal onClose=${onClose} full left="取消"
+  return html`<${Sheet} title="先拍起來，晚點再分" modal guard=${!!(d.img || d.note.trim() || num(d.amount))} onClose=${onClose} full left="取消"
     footer=${html`<div class=${'hint' + (err ? '' : ' ok')}>${err || '會放在首頁「還沒分的收據」，大家都看得到，之後再點進去分'}</div><button class="btn" disabled=${!!err} onClick=${save}>先收著</button>`}>
     <div class="note">結帳當下來不及分？先拍收據、記一下誰付的，晚上回飯店再慢慢分。</div>
     <div class="lbl">收據或發票</div><${PhotoField} ctx=${ctx} value=${d.img} onChange=${v => set({ img: v })} onBusy=${setBusy} label="拍照或從相簿選" />
@@ -470,7 +474,7 @@ function PersonalSheet({ ctx, edit, onClose }) {
   const [busy, setBusy] = useState(false);
   const cat = CAT[d.cat] || CAT.other, err = busy ? '照片上傳中…' : !num(d.amount) ? '輸入金額就可以了' : '';
   const save = () => { ctx.act.saveEntry({ id: edit ? edit.id : newId(), type: 'personal', owner: ctx.me, by: ctx.me, at: edit ? edit.at : Date.now(), upd: Date.now(), title: d.title.trim() || cat.name, cat: d.cat, currency: d.currency, amount: num(d.amount), date: d.date || today(), note: d.note.trim(), ...(d.img ? { img: d.img } : {}) }, edit); onClose(); };
-  return html`<${Sheet} title=${edit ? '修改個人花費' : '個人花費'} modal onClose=${onClose} full left="取消"
+  return html`<${Sheet} title=${edit ? '修改個人花費' : '個人花費'} modal guard=${!edit && !!(d.title.trim() || num(d.amount) || d.note.trim() || d.img)} onClose=${onClose} full left="取消"
     right=${edit && html`<button style="color:var(--minus)" onClick=${() => ctx.confirm({ text: `確定刪除「${edit.title}」？`, ok: '刪除', img: STK.gasp, onOk: () => { ctx.act.removeEntry(edit); onClose(); } })}>刪除</button>`}
     footer=${html`<div class=${'hint' + (err ? '' : ' ok')}>${err || '只放在你自己的「我的」頁，不會算進大家的分帳'}</div><button class="btn" disabled=${!!err} onClick=${save}>${edit ? '儲存修改' : '記下來'}</button>`}>
     <${CatCards} value=${d.cat} onPick=${id => set({ cat: id })} />
@@ -554,7 +558,7 @@ function TaxAddSheet({ ctx, edit, onClose }) {
   const err = busy ? '照片上傳中…' : !d.img && !d.shop.trim() ? '拍一張收據，或至少寫店名' : '';
   const back = () => ctx.open({ k: 'tax' });
   const save = () => { const now = Date.now(); ctx.act.saveEntry({ id: edit ? edit.id : newId(), type: 'tax', owner: ctx.me, by: ctx.me, at: edit ? edit.at : now, upd: now, shop: d.shop.trim(), amount: num(d.amount), currency: 'JPY', method: d.method, note: d.note.trim(), st: d.st, date: d.date || today(), ...(d.img ? { img: d.img } : {}), ...(d.img2 ? { img2: d.img2 } : {}) }, edit); ctx.toast('存好了，正本要留著', STK.yay); back(); };
-  return html`<${Sheet} title=${edit ? '免稅收據' : '存一張免稅收據'} modal onClose=${back} full left="返回"
+  return html`<${Sheet} title=${edit ? '免稅收據' : '存一張免稅收據'} modal guard=${!edit && !!(d.img || d.img2 || d.shop.trim() || num(d.amount) || d.note.trim())} onClose=${back} full left="返回"
     right=${edit && html`<button style="color:var(--minus)" onClick=${() => ctx.confirm({ text: '確定刪除這張免稅收據的紀錄？', ok: '刪除', img: STK.gasp, onOk: () => { ctx.act.removeEntry(edit); back(); } })}>刪除</button>`}
     footer=${html`<div class=${'hint' + (err ? '' : ' ok')}>${err || '只有你自己看得到。照片是備份，正本收據要留著'}</div><button class="btn" disabled=${!!err} onClick=${save}>${edit ? '儲存' : '存起來'}</button>`}>
     <div class="lbl">收據照片</div><${PhotoField} ctx=${ctx} value=${d.img} onChange=${v => set({ img: v })} onBusy=${setBusy} label="拍收據" />
@@ -565,6 +569,17 @@ function TaxAddSheet({ ctx, edit, onClose }) {
     <div class="lbl">進度</div><div class="seg">${TAX_ST.map((n, i) => html`<button type="button" key=${n} class=${d.st === i ? 'on' : ''} onClick=${() => set({ st: i })}>${n}</button>`)}</div>
     <div class="two"><div><div class="lbl">購買日期</div><input class="fld" type="date" value=${d.date} onInput=${e => set({ date: e.target.value })} /></div>
       <div><div class="lbl">備註</div><input class="fld" placeholder="買了什麼、放哪個包" maxlength="80" value=${d.note} onInput=${e => set({ note: e.target.value })} /></div></div>
+  <//>`;
+}
+
+// ───────── 自動備份（存在這支手機，每天一份）─────────
+function SnapSheet({ ctx, onClose }) {
+  const [list, setList] = useState(null);
+  useEffect(() => { ctx.store.snaps().then(setList); }, []);
+  return html`<${Sheet} title="自動備份" onClose=${onClose} full>
+    <div class="note">每天打開時，這支手機會自動留一份當天的帳本，保留最近 6 天。萬一帳被誤刪或改亂了，下載那一天的檔案交給柯騰還原。</div>
+    <div class="sec">${list == null ? html`<div class="card sm ink2">讀取中…</div>` : !list.length ? html`<div class="card row"><img src=${STK.sleep} alt="" style="width:72px" /><div class="sm ink2">還沒有備份。有帳之後，明天打開就會看到第一份。</div></div>`
+      : html`<div class="list">${list.map(s => html`<button class="item" key=${s.day} onClick=${() => ctx.act.downloadJSON({ snapshotOf: s.day, savedAt: new Date(s.at).toISOString(), ...s.data }, `還錢帳本-備份-${s.day}.json`)}><div class="ico c-stay"><${Ico} n="cloud" /></div><div class="grow"><div class="t">${dayLabel(s.day).md} ${dayLabel(s.day).w}</div><div class="s">${s.n} 筆紀錄 · ${new Date(s.at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })} 存的</div></div><span class="link">下載</span></button>`)}</div>`}</div>
   <//>`;
 }
 
@@ -705,6 +720,10 @@ function EntryRow({ e, ctx }) {
   const m = meta(e), n = openDisputes(e).length, me = ctx.me;
   const sub2 = e.type === 'expense' ? (e.treat ? (e.payer === me ? '我請客' : e.people.includes(me) ? '被請客' : '沒有我') : e.shares[me] ? `我的份 ${money(effects(e, RATE).sharesC[me] || 0, CUR)}` : '沒有我的份')
     : e.type === 'fundIn' ? (e.shares[me] ? `我繳 ${disp(e.shares[me], e.currency)}` : '') : '';
+  if (needAck(e, me)) return html`<div class="item ackrow"><button class="rowmain" onClick=${() => ctx.open({ k: 'detail', id: e.id })}>
+    <div class=${'ico ' + m.cls}><${Ico} n=${m.ic} /></div>
+    <div class="grow"><div class="t ell">${m.title}${n > 0 && html`<span class="tag">異議 ${n}</span>`}</div><div class="s ell">${myLine(e, me) || m.sub}</div></div>
+    <div class="amt"><b>${ctx.show(e)}</b><span>${sub2}</span></div></button><button class="btn sm2" aria-label=${'確認 ' + m.title} onClick=${() => ctx.act.ack(e)}>沒錯</button></div>`;
   return html`<button class="item" onClick=${() => ctx.open(e.type === 'personal' ? { k: 'personal', edit: e } : { k: 'detail', id: e.id })}>
     <div class=${'ico ' + m.cls}><${Ico} n=${m.ic} /></div>
     <div class="grow"><div class="t ell">${m.title}${n > 0 && html`<span class="tag">異議 ${n}</span>`}${needAck(e, me) && html`<span class="tag">待我確認</span>`}</div><div class="s ell">${m.sub}${e.note ? ` · ${e.note}` : ''}${e.img ? ' · 有照片' : ''}</div></div>
@@ -717,14 +736,15 @@ function Home({ ctx }) {
   const { S, me, cur, all } = ctx;
   const [q, setQ] = useState(''), [day, setDay] = useState(''), [sumOpen, setSumOpen] = useState('');
   const group = useMemo(() => all.filter(e => !e.deleted && isGroup(e)), [all]);
+  const [mineOnly, setMineOnly] = useState(() => lsGet('hym:mine', '') === '1');
   const days = useMemo(() => [...new Set(group.map(e => e.date))].sort().reverse(), [group]);
   const list = useMemo(() => {
     const toks = q.trim().split(/\s+/).filter(Boolean);
-    return group.filter(e => (!day || e.date === day) && toks.every(t => {
+    return group.filter(e => (!day || e.date === day) && (!mineOnly || e.by === me || involved(e).has(me)) && toks.every(t => {
       if (/^[@＠]/.test(t)) { const k = t.slice(1); const ids = P.filter(p => p.name.includes(k)).map(p => p.id); const inv = involved(e); inv.add(e.by); return !k || ids.some(id => inv.has(id)); }
       const m = meta(e); return [m.title, m.sub, e.note, (CAT[e.cat] || {}).name, ...e.items.map(i => i.name)].join(' ').toLowerCase().includes(t.toLowerCase());
     })).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.at - a.at));
-  }, [group, q, day]);
+  }, [group, q, day, mineOnly]);
   const byDay = useMemo(() => { const m = new Map(); for (const e of list) { if (!m.has(e.date)) m.set(e.date, []); m.get(e.date).push(e); } return [...m]; }, [list]);
   const fin = ctx.final;
   // 旅途中：只看互相墊的錢（不含公費）；大清算後：看最終轉帳清單（含退公費）
@@ -761,6 +781,7 @@ function Home({ ctx }) {
   const Quick = ({ img, cls, title, sub, onClick }) => html`<button class=${'quick ' + cls} onClick=${onClick}><img src=${img} alt="" /><b>${title}</b><span>${sub}</span></button>`;
   return html`<div class="page">
     ${!ctx.store.cloud && html`<div class="banner">單機試用中：資料只存在這支手機。</div>`}
+    ${ctx.store.blobPending > 0 && html`<div class="banner">有 ${ctx.store.blobPending} 張照片先存在手機，有網路後會自動上傳。</div>`}
     ${warn && html`<div class="banner">${ctx.store.error ? `${ctx.store.error}，${ctx.store.pending} 筆還沒送出，請截圖告訴柯騰` : ctx.store.status === 'connecting' ? '連線中…' : ctx.store.pending ? `網路不穩，有 ${ctx.store.pending} 筆等連上線後自動送出` : '目前離線，先照常記，連上線會自動同步'}</div>`}
 
     ${a2 && html`<div class="card a2">
@@ -799,11 +820,11 @@ function Home({ ctx }) {
       <button class="link" onClick=${() => ctx.open({ k: 'guide' })}>看完整說明</button></div>`}
 
     ${/* ④ 帳目：預設只看今天 */ ''}
-    ${group.length > 0 && html`<div class="sec"><div class="sec-h"><h2>${showAll || q || day ? '全部的帳' : '今天的帳'}</h2><button class="link" style="margin-right:auto;margin-left:10px" onClick=${ctx.act.copySummary}>複製摘要</button>${(older > 0 || showAll) && html`<button class="link" onClick=${() => { setShowAll(!showAll); setQ(''); setDay(''); }}>${showAll ? '只看今天' : `看全部 ${group.length} 筆`}</button>`}</div>
+    ${group.length > 0 && html`<div class="sec"><div class="sec-h"><h2>${showAll || q || day ? '全部的帳' : '今天的帳'}</h2><button class=${'chip' + (mineOnly ? ' on' : '')} style="margin-left:10px" aria-pressed=${mineOnly} onClick=${() => { lsSet('hym:mine', mineOnly ? '' : '1'); setMineOnly(!mineOnly); }}>只看我的</button><button class="link" style="margin-right:auto;margin-left:10px" onClick=${ctx.act.copySummary}>複製摘要</button>${(older > 0 || showAll) && html`<button class="link" onClick=${() => { setShowAll(!showAll); setQ(''); setDay(''); }}>${showAll ? '只看今天' : `看全部 ${group.length} 筆`}</button>`}</div>
       ${showAll && html`<div class="search" style="margin-top:0">${I.search}<input placeholder="搜尋店名、品項，或打 @名字" value=${q} onInput=${e => setQ(e.target.value)} enterkeyhint="search" />${q && html`<button class="mute" onClick=${() => setQ('')}>清除</button>`}</div>
         ${days.length > 1 && html`<div class="hscroll" style="margin-top:6px"><button class=${'daychip' + (!day ? ' on' : '')} onClick=${() => setDay('')}>全部</button>
           ${days.map(d => html`<button key=${d} class=${'daychip' + (day === d ? ' on' : '')} onClick=${() => setDay(day === d ? '' : d)}>${dayLabel(d).md} ${dayLabel(d).w}</button>`)}</div>`}`}
-      ${!shown.length ? html`<div class="card row"><img src=${showAll ? STK.think : STK.sleep} alt="" style="width:76px" /><div class="sm ink2">${showAll ? '找不到符合的帳，換個關鍵字試試。' : '今天還沒有帳。誰先結帳，誰來記第一筆。'}</div></div>`
+      ${!shown.length ? html`<div class="card row"><img src=${showAll ? STK.think : STK.sleep} alt="" style="width:76px" /><div class="sm ink2">${showAll ? '找不到符合的帳，換個關鍵字試試。' : mineOnly ? '今天沒有跟你有關的帳。' : '今天還沒有帳。誰先結帳，誰來記第一筆。'}</div></div>`
         : shown.map(([d, es]) => { const ds = sumOpen === d ? daySum(es) : null, tot = es.reduce((a, e) => a + (e.type === 'expense' ? effects(e, RATE).total : 0), 0);
         return html`<div key=${d}><div class="dayhead"><span class="d">${dayLabel(d).md}</span><span class="w">${dayLabel(d).w}${d === tdy ? ' · 今天' : ''}</span><span class="tot num">共 ${money(tot, cur)}</span><button class="daybtn" onClick=${() => setSumOpen(sumOpen === d ? '' : d)}>${sumOpen === d ? '收合' : '當日小計'}</button></div>
           ${ds && html`<div class="daysum"><div class="kv"><b class="serif">這天大家一共花了</b><b class="num">${money(ds.tot, cur)}</b></div><div class="kv"><span>其中我的份</span><b class="num">${money(ds.spent[me] || 0, cur)}</b></div>
@@ -891,6 +912,7 @@ function SettleTab({ ctx }) {
   const Tx = t => html`<div class=${'tx' + (t.from === me || t.to === me ? ' mine' : '') + (t.paid ? ' paid' : '')} key=${t.id}>
     <${Av} id=${t.from} /><span class="arr">→</span><${Av} id=${t.to} /><div class="names"><b>${nameOf(t.from)}</b> 給<br /><b>${nameOf(t.to)}</b></div>
     <div class="v">${money(t.amount * 100, cur)}<div class="xs ink2" style="font-family:var(--sans);font-weight:400">≈ ${money(t.amount * 100, other(cur))}</div></div>
+    ${!t.paid && (t.from === me || t.to === me) && html`<button class="mini" aria-label="複製這一筆" onClick=${() => ctx.act.copyText(`【${CONFIG.appName}】大清算\n${nameOf(t.from)} 要給 ${nameOf(t.to)} ¥${fmt(t.amount)}（≈ NT$${fmt(t.amount * RATE)}）\n匯率 ¥100 = NT$${(RATE * 100).toFixed(2)}`, '複製好了，貼給對方')}>複製</button>`}
     ${t.paid ? html`<span class="tag ok">已付</span>` : html`<button class="mini" onClick=${() => ctx.confirm({ text: `${nameOf(t.from)} 已經把 ¥${fmt(t.amount)}（≈ NT$${fmt(t.amount * RATE)}）給 ${nameOf(t.to)} 了嗎？`, ok: '已付清', img: STK.coin, onOk: () => ctx.act.paySettle(t) })}>已付</button>`}</div>`;
 
   if (fin) return html`<div class="page">
@@ -968,6 +990,7 @@ function MeTab({ ctx }) {
       <button class="item" onClick=${ctx.act.copySummary}><div class="ico c-other"><${Ico} n="log" /></div><div class="grow"><div class="t">複製今日摘要</div><div class="s">貼到 LINE 群：今天花多少、誰還沒確認</div></div><span class="mute">›</span></button>
       <button class="item" onClick=${() => ctx.act.exportAll('csv')}><div class="ico c-stay"><${Ico} n="check" /></div><div class="grow"><div class="t">下載全部紀錄</div><div class="s">Excel 可開的 CSV，每晚存一份當備份</div></div><span class="mute">›</span></button>
       <button class="item" onClick=${() => ctx.act.exportAll('json')}><div class="ico c-stay"><${Ico} n="cloud" /></div><div class="grow"><div class="t">下載完整備份</div><div class="s">含修改紀錄的原始檔，出問題時給柯騰還原用</div></div><span class="mute">›</span></button>
+      <button class="item" onClick=${() => ctx.open({ k: 'snaps' })}><div class="ico c-stay"><${Ico} n="cloud" /></div><div class="grow"><div class="t">自動備份</div><div class="s">這支手機每天自動存一份，保留 6 天</div></div><span class="mute">›</span></button>
       <button class="item" onClick=${() => ctx.open({ k: 'transfer' })}><div class="ico c-tr"><${Ico} n="tr" /></div><div class="grow"><div class="t">登記還款／私下借錢</div><div class="s">有人先還錢了，記一下</div></div><span class="mute">›</span></button>
     </div></div>
     <div class="credit"><img src="assets/ktw-badgemark-slate.png" alt="KTeystoneWorks" /><div class="wm">KTeystoneWorks</div>出品・設計　柯騰<br />匯率鎖定 ¥100 = NT$${(RATE * 100).toFixed(2)}（${CONFIG.rateDate}）<br />${ctx.store.cloud ? (ctx.store.status === 'online' ? '☁︎ 已連線，全員同步中' : '☁︎ 連線中斷，恢復後自動同步') : '單機試用模式'}</div>
@@ -993,10 +1016,35 @@ function WhoAmI({ onPick, current, onClose }) {
 }
 
 // ───────── App ─────────
+function Gate({ onOk }) {
+  const [v, setV] = useState(''), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
+  const go = async () => { if (busy || !v.trim()) return; setBusy(true); setMsg('');
+    try { const key = await bookKeyOf(v), r = await checkBook(CONFIG.dbUrl, key);
+      if (r === 'ok') { lsSet('hym:key', key); onOk(key); return; }
+      setMsg(r === 'bad' ? '密碼不對，再確認一次' : '連不上網路。第一次進來要有網路才能確認密碼'); } catch { setMsg('這個瀏覽器不支援，請用 Safari 或 Chrome 開'); }
+    setBusy(false); };
+  return html`<div class="whoami">
+    <img class="m" src=${msg ? STK.think : STK.peek} alt="" /><h1>${CONFIG.appName}</h1>
+    <p class="ink2" style="margin-top:4px">這是我們這一團的帳本，請輸入通關密碼</p>
+    <form class="claim" onSubmit=${e => { e.preventDefault(); go(); }}>
+      <input class="fld" type="password" inputmode="numeric" placeholder="輸入密碼" value=${v} autocomplete="off" enterkeyhint="go" aria-label="密碼" onInput=${e => { setV(e.target.value); setMsg(''); }} />
+      <p class=${'sm ' + (msg ? 'minus' : 'mute')} style="min-height:22px;margin-top:10px">${msg || '這支手機只要輸入一次，之後就不會再問'}</p>
+      <button class="btn" style="margin-top:14px" disabled=${!v.trim() || busy}>${busy ? '確認中…' : '進入帳本'}</button>
+    </form>
+    <div class="credit"><img src="assets/ktw-badgemark-slate.png" alt="KTeystoneWorks" /><div class="wm">KTeystoneWorks</div>出品・設計　柯騰</div></div>`;
+}
 function App() {
+  const [key, setKey] = useState(() => (CONFIG.dbUrl ? lsGet('hym:key', '') : 'local'));
+  if (!key) return html`<${Gate} onOk=${setKey} />`;
+  return html`<${Main} bookKey=${key} onLock=${() => { try { localStorage.removeItem('hym:key'); } catch { /* ignore */ } setKey(''); }} />`;
+}
+function Main({ bookKey, onLock }) {
   const [, force] = useState(0);
   const ref = useRef(null);
-  if (!ref.current) ref.current = createStore({ dbUrl: CONFIG.dbUrl, tripId: CONFIG.tripId, onChange: () => force(x => x + 1) });
+  if (!ref.current) ref.current = createStore({ dbUrl: CONFIG.dbUrl, tripId: CONFIG.tripId, bookKey: CONFIG.dbUrl ? bookKey : '', onChange: () => force(x => x + 1) });
+  CONFIRM = c => setDlg(c);
+  useEffect(() => { if (!CONFIG.dbUrl) return; checkBook(CONFIG.dbUrl, bookKey).then(r => { if (r === 'bad') onLock(); }); }, []); // 密碼換過了 → 重新輸入
+  useEffect(() => { const t = setTimeout(() => ref.current.snapshot(today()), 5000), i = setInterval(() => ref.current.snapshot(today()), 300000); return () => { clearTimeout(t); clearInterval(i); }; }, []);
   const store = ref.current;
   const [me, setMeS] = useState(() => { const v = lsGet('hym:me', ''); return PM[v] ? v : ''; });
   const [cur, setCurS] = useState(() => lsGet('hym:cur2', 'JPY'));
@@ -1061,6 +1109,10 @@ function App() {
       if (e.type === 'todo' || e.type === 'draft' || e.type === 'tax') return;
       if (e.type !== 'transfer' || !e.settle) setToast({ text: prev ? '改好了' : e.treat ? '請客記下來了，帥！' : '記下來了', img: e.treat ? STK.heart : STK.yay });
     },
+    copyText(text, okMsg) { const done = () => setToast({ text: okMsg || '複製好了', img: STK.read });
+      const fb = () => { try { const ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done(); } catch { setToast({ text: '複製失敗，請再試一次', img: STK.gasp }); } };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fb); else fb(); },
+    downloadJSON(obj, name) { try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 1)], { type: 'application/json;charset=utf-8' })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); setToast({ text: '備份下載了', img: STK.yay }); } catch { setToast({ text: '這個瀏覽器不能下載，請用 Safari 或 Chrome 開', img: STK.gasp }); } },
     copySummary() {
       const d = today(), g = all.filter(e => !e.deleted && isGroup(e)), td = g.filter(e => e.date === d && e.type === 'expense');
       const tot = td.reduce((a, e) => a + toCents(e.amount, e.currency, RATE), 0);
@@ -1132,6 +1184,7 @@ function App() {
     ${sheet && sheet.k === 'draft' && html`<${DraftSheet} ctx=${ctx} onClose=${close} />`}
     ${sheet && sheet.k === 'tax' && html`<${TaxSheet} ctx=${ctx} onClose=${close} />`}
     ${sheet && sheet.k === 'shops' && html`<${ShopSheet} ctx=${ctx} onClose=${close} />`}
+    ${sheet && sheet.k === 'snaps' && html`<${SnapSheet} ctx=${ctx} onClose=${close} />`}
     ${sheet && sheet.k === 'taxAdd' && html`<${TaxAddSheet} key=${(sheet.edit && sheet.edit.id) || 'newt'} ctx=${ctx} edit=${sheet.edit} onClose=${close} />`}
     ${sheet && sheet.k === 'personal' && html`<${PersonalSheet} key=${(sheet.edit && sheet.edit.id) || 'new'} ctx=${ctx} edit=${sheet.edit} onClose=${close} />`}
     ${sheet && sheet.k === 'detail' && html`<${DetailSheet} key=${sheet.id} ctx=${ctx} id=${sheet.id} onClose=${close} />`}

@@ -26,12 +26,42 @@ const clone = o => JSON.parse(JSON.stringify(o || {}));
 let seq = 0;
 export const newId = () => Date.now().toString(36).padStart(9, '0') + (seq++ % 1296).toString(36).padStart(2, '0') + Math.random().toString(36).slice(2, 6);
 
-export function createStore({ dbUrl, tripId, onChange }) {
+// 手機裡的小資料庫（IndexedDB）：放還沒傳上去的照片、每天的自動備份
+const idb = (() => {
+  let p;
+  const open = () => p || (p = new Promise((res, rej) => { try { const r = indexedDB.open('hym', 1); r.onupgradeneeded = () => { r.result.createObjectStore('blobs'); r.result.createObjectStore('snaps'); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } }));
+  const tx = (s, mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction(s, mode), q = fn(t.objectStore(s)); t.oncomplete = () => res(q && q.result); t.onerror = t.onabort = () => rej(t.error); }));
+  return { get: (s, k) => tx(s, 'readonly', o => o.get(k)), set: (s, k, v) => tx(s, 'readwrite', o => o.put(v, k)), del: (s, k) => tx(s, 'readwrite', o => o.delete(k)), keys: s => tx(s, 'readonly', o => o.getAllKeys()) };
+})();
+
+/** 用密碼換出帳本代號（密碼本身不存在程式或網站上） */
+export async function bookKeyOf(pw) {
+  const t = String(pw).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 65248)).replace(/\s+/g, '');
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('hym-book|' + t));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('').slice(0, 40);
+}
+/** 問雲端這個代號對不對。回傳 'ok' | 'bad' | 'offline' */
+export async function checkBook(dbUrl, key) {
+  try { const res = await fetch(`${dbUrl.replace(/\/+$/, '')}/trips/${key}/ok.json`, { cache: 'no-store' }); if (res.ok) return (await res.json()) === true ? 'ok' : 'bad'; return res.status === 401 || res.status === 403 || res.status === 404 ? 'bad' : 'offline'; } catch { return 'offline'; }
+}
+
+export function createStore({ dbUrl, tripId, bookKey, onChange }) {
   const cloud = !!dbUrl;
-  const root = cloud ? `${dbUrl.replace(/\/+$/, '')}/trips/${encodeURIComponent(tripId)}` : '';
+  const root = cloud ? `${dbUrl.replace(/\/+$/, '')}/trips/${encodeURIComponent(bookKey || tripId)}` : '';
+  const ns = (bookKey || tripId) + ':';
+  let blobBusy = false, blobLeft = 0, blobTimer = null;
+  async function flushBlobs() { // 把離線時拍的照片補傳上去
+    if (!cloud || blobBusy) return; blobBusy = true; let left = 0;
+    try { for (const k of await idb.keys('blobs')) { if (!String(k).startsWith(ns)) continue; const r = await idb.get('blobs', k); if (!r || !r.pending) continue;
+      let ok = false; try { const res = await fetch(`${root}/blobs/${String(k).slice(ns.length)}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r.v) }); ok = res.ok; } catch { /* 還是沒網路 */ }
+      if (ok) await idb.set('blobs', k, { v: r.v, pending: false }); else left++; } } catch { /* ignore */ }
+    blobBusy = false; const changed = left !== blobLeft; blobLeft = left;
+    if (left && !blobTimer) blobTimer = setInterval(flushBlobs, 30000); if (!left && blobTimer) { clearInterval(blobTimer); blobTimer = null; }
+    if (changed && onChange) onChange(api);
+  }
   const base = root + '/main';   // 帳本資料（即時同步）
   const blobs = new Map();        // 圖片另外放在 /blobs，要看的時候才抓，不拖慢同步
-  const kCache = `hym:${tripId}:${cloud ? 'cache2' : 'local'}`, kOut = `hym:${tripId}:outbox2`;
+  const kCache = `hym:${tripId}:${cloud ? 'cache3' : 'local'}`, kOut = `hym:${tripId}:outbox3`;
 
   let server = LS.get(kCache, {});          // 雲端（或本機）已確認的資料
   let outbox = cloud ? LS.get(kOut, []) : []; // 尚未送達雲端的寫入
@@ -146,13 +176,23 @@ export function createStore({ dbUrl, tripId, onChange }) {
     async putBlob(id, dataUrl) {
       blobs.set(id, dataUrl);
       if (!cloud) { try { localStorage.setItem(`hym:${tripId}:blob:${id}`, dataUrl); return true; } catch { return false; } }
-      try { const res = await fetch(`${root}/blobs/${id}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dataUrl) }); return res.ok; } catch { return false; }
+      let saved = false; try { await idb.set('blobs', ns + id, { v: dataUrl, pending: true }); saved = true; } catch { /* 手機不給存 */ }
+      let ok = false;
+      try { const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000); const res = await fetch(`${root}/blobs/${id}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dataUrl), signal: ctl.signal }); clearTimeout(t); ok = res.ok; } catch { /* 沒網路：先留在手機 */ }
+      if (ok) { if (saved) idb.set('blobs', ns + id, { v: dataUrl, pending: false }).catch(() => {}); return true; }
+      if (saved) { blobLeft++; if (!blobTimer) blobTimer = setInterval(flushBlobs, 30000); onChange && onChange(api); return true; }
+      return false;
     },
+    get blobPending() { return blobLeft; },
+    /** 每天自動留一份備份在這支手機（保留最近 6 天） */
+    async snapshot(day) { try { if (!Object.keys(server.entries || {}).length) return; await idb.set('snaps', ns + day, { day, at: Date.now(), data: server }); const ks = (await idb.keys('snaps')).filter(k => String(k).startsWith(ns)).sort(); for (const k of ks.slice(0, Math.max(0, ks.length - 6))) await idb.del('snaps', k); } catch { /* ignore */ } },
+    async snaps() { try { const out = []; for (const k of (await idb.keys('snaps')).filter(k => String(k).startsWith(ns)).sort().reverse()) { const r = await idb.get('snaps', k); if (r) out.push({ day: r.day, at: r.at, n: Object.values(r.data.entries || {}).filter(e => !e.deleted).length, data: r.data }); } return out; } catch { return []; } },
     async getBlob(id) {
       if (blobs.has(id)) return blobs.get(id);
       let v = null;
       if (!cloud) { try { v = localStorage.getItem(`hym:${tripId}:blob:${id}`); } catch { /* ignore */ } }
-      else { try { const res = await fetch(`${root}/blobs/${id}.json`); if (res.ok) v = await res.json(); } catch { /* ignore */ } }
+      else { try { const r = await idb.get('blobs', ns + id); if (r && r.v) v = r.v; } catch { /* ignore */ }
+        if (!v) try { const res = await fetch(`${root}/blobs/${id}.json`); if (res.ok) { v = await res.json(); if (typeof v === 'string') idb.set('blobs', ns + id, { v, pending: false }).catch(() => {}); } } catch { /* ignore */ } }
       if (typeof v === 'string' && v.startsWith('data:image/')) { blobs.set(id, v); return v; }
       return null;
     },
@@ -162,8 +202,9 @@ export function createStore({ dbUrl, tripId, onChange }) {
   rebuild();
   connect();
   if (cloud) {
-    window.addEventListener('online', () => { flush(); if (!streamOpen()) pollOnce(); });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { flush(); if (!streamOpen()) pollOnce(); } });
+    window.addEventListener('online', () => { flush(); flushBlobs(); if (!streamOpen()) pollOnce(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { flush(); flushBlobs(); if (!streamOpen()) pollOnce(); } });
+    setTimeout(flushBlobs, 2500);
   }
   return api;
 }

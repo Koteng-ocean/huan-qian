@@ -75,3 +75,27 @@ js/app.js             介面
 assets/stickers/      吉祥物貼圖（27 張）
 tests/calc.test.mjs   計算測試
 ```
+
+## 五、通關密碼（v19 起）
+
+進網站要先輸入密碼，同一支手機只問一次。密碼不寫在程式裡，也不放在這個儲存庫：
+App 把密碼換算成一串代號，資料就放在 `trips/<代號>` 底下，不知道密碼就找不到資料在哪。
+
+目前的 Firebase 規則（取代上面第二節的舊規則）：
+
+```json
+{ "rules": { "trips": { "$k": {
+  ".read": "data.child('ok').val() === true",
+  "main": {
+    "entries": { "$id": { ".write": "root.child('trips').child($k).child('ok').val() === true && newData.exists()" } },
+    "logs":    { "$id": { ".write": "root.child('trips').child($k).child('ok').val() === true && newData.exists()" } },
+    "meta":    { "$m":  { ".write": "root.child('trips').child($k).child('ok').val() === true" } }
+  },
+  "blobs": { "$id": { ".write": "root.child('trips').child($k).child('ok').val() === true && newData.exists()",
+                      ".validate": "newData.isString() && newData.val().length < 600000" } }
+} } } }
+```
+
+- 不能列出所有帳本、不能讀舊路徑；只有 `ok` 為 true 的帳本可以讀寫。
+- 帳只能一筆一筆改，不能整本或整批清掉；單筆也不能真的刪除（App 的「刪除」是做記號，可以復原）。
+- 要換密碼：在 Firebase 後台把舊代號的 `ok` 刪掉、用新密碼的代號建一個 `ok: true`（資料要一併搬過去）。

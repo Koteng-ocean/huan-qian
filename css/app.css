@@ -681,3 +681,8 @@ html, body { overscroll-behavior-y: contain; }
 .toast.act { padding-right: 6px; pointer-events: auto; } .toast button { margin-left: 6px; height: 32px; padding: 0 14px; border-radius: 99px; background: rgba(255,255,255,.2); color: #fff; font-weight: 700; font-size: 13.5px; }
 .a2 { margin-bottom: 14px; padding: 14px 16px; background: linear-gradient(120deg, #fff 50%, #EEF4FC); } .a2 img { width: 60px; flex: none; } .a2 b { display: block; color: var(--navy); font-size: 15px; } .a2 span { display: block; font-size: 12.5px; color: var(--ink2); line-height: 1.5; margin-top: 2px; }
 .sheet-f .btn.ghost { background: #fff; color: var(--slate); box-shadow: inset 0 0 0 1.5px #D5DEEA; }
+
+/* v19：列上確認、只看我的 */
+.ackrow { display: flex; align-items: center; gap: 10px; } .ackrow .rowmain { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; text-align: left; } .ackrow .btn { width: auto; padding: 0 14px; flex: none; } .ackrow .amt { display: none; }
+.chip { height: 30px; padding: 0 12px; border-radius: 99px; background: #fff; box-shadow: inset 0 0 0 1.5px #E1E5EA; font-size: 12.5px; font-weight: 600; color: var(--ink2); white-space: nowrap; } .chip.on { background: var(--slate); color: #fff; box-shadow: none; }
+.tx .mini + .mini { margin-left: 6px; }
