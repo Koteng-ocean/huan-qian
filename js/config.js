@@ -79,4 +79,8 @@ export const STK = {
   peek: S('b7'), go: S('b8'), think: S('b9'),
   coin: S('c1'), rich: S('c2'), wallet: S('c3'), piggy: S('c4'), calc: S('c5'), chart: S('c6'),
   shop: S('c7'), fly: S('c8'), bag: S('c9'),
+  smirk: S('d1'), shrug: S('d2'), facepalm: S('d3'), haha: S('d4'), boba: S('d5'), cool: S('d6'), clap: S('d7'), mask: S('d8'), meh: S('d9'),
+  jump: S('e1'), omg: S('e2'), fire: S('e3'), gold: S('e4'), cry: S('e5'), busy: S('e6'), dead: S('e7'), bigheart: S('e8'), king: S('e9'),
+  mega: S('f1'), idea: S('f2'), sick: S('f3'), party: S('f4'), gym: S('f5'), rain: S('f6'), chef: S('f7'), book: S('f8'), beer: S('f9'),
+  detective: S('g1'), grad: S('g2'), headset: S('g3'), hike: S('g4'), globe: S('g5'), paint: S('g6'), plant: S('g7'), chest: S('g8'), zen: S('g9'),
 };

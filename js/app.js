@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=36';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=36';
-import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=36';
-import { avatarSVG } from './avatars.js?v=36';
-import { iconSVG } from './icons.js?v=36';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=36';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=37';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=37';
+import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=37';
+import { avatarSVG } from './avatars.js?v=37';
+import { iconSVG } from './icons.js?v=37';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=37';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -88,6 +88,22 @@ const STORY0 = [
   ['s20', 'ok', '飛船今晚會來', '阿呱說：「飛船今晚會來。」\n設定上，她來自半人馬座，今年兩千五百歲。\n目前沒有人能證明這是假的。\n行李超重的人可以先去問她。'],
   ['s21', 'fund', '極光兩百張', '有一年協會去看極光。\n陳昱拍了兩百張照片。\n旻公子全程在發抖。\n有人看了三分鐘就哭了。\n還有人穿了自己縫的銀色斗篷。\n合照掛在養心殿，每個人都說自己那張拍得最醜。'],
   ['s22', 'ack', '看起來會看完的人', '有人被塞了一本很厚的書，問：「為什麼是我？」\n對方回：「妳就是看起來會看完的人。」\n這不算稱讚，但也沒辦法反駁。\n你剛剛看完了一筆帳。恭喜，你也是。'],
+  ['s23', 'ok', '民主又在偷吃', '柯騰養了三隻貓，取名民主、自由、平等。\n於是永安宮每天都有人大喊：\n「民主又在偷吃！」\n「自由不要抓人！」\n「平等太胖了！」\n路過的鄰居一直以為這裡是什麼政治團體。', '', 'haha'],
+  ['s24', 'fund', '柯騰的名片', '設定上，協會的人後來開了六個事業：協會、蔬食店、旅行社、牙醫、點心電商，還有一間食品公司。\n其中柯騰是「共同創辦人」的有五個。\n他的名片要印成摺頁。\n懶惰值是怎麼來的，現在你知道了。', '', 'busy'],
+  ['s25', 'ok', '零點二秒', '這個 App 做到一半，理事長下了一道指示：\n「想做的事情，最好零點二秒就完成。」\n犀牛盡力了。\n目前最快紀錄是：打字，然後點兩下。\n剩下的零點二秒，卡在大家找不到手機。', '', 'omg'],
+  ['s26', 'del', '被刪掉的感人卡', '這本圖鑑原本有一整套很感人的卡片，講主教、講燭台、講原諒。\n理事長看完只說了一句：「太說教了，全部都要好笑的。」\n於是它們被刪光了。\n這張卡是它們唯一的墓碑。', '', 'cry'],
+  ['s27', 'owe', '預設二十人', 'App 剛上線時，公費請款每一筆都預設「全員二十人」。\n只有五個人吃的晚餐，要手動取消十五個人。\n取消到第十個的時候，有人選擇直接請客。\n這個 bug 活了一天，害死了很多耐心。', '', 'facepalm'],
+  ['s28', 'tax', '一樣都不能少', '日本退稅新制有一條很狠：一張收據上的東西，在機場少一樣，整張不退。\n所以那包在飯店就被吃掉的餅乾，可能價值三千日圓。\n犀牛的建議：想吃的另外買一包，結帳分開。', '', 'detective'],
+  ['s29', 'personal', '儘量買', '首頁有一句話：「加油，儘量買。難得來一次！」\n這句不是犀牛寫的，是理事長指定要放的。\n他的原話更直接。\n犀牛只負責把數字加起來，不負責勸你。', '', 'gold'],
+  ['s30', 'ok', '犀牛的殼', '仔細看，這隻犀牛背上有一個龜殼。\n犀牛為什麼有殼？\n牠是犀牛還是烏龜？\n這個問題在協會存在很多年了，沒有人問過，牠自己也沒解釋。\n牠只是每天出來收帳。', '', 'zen'],
+  ['s31', 'food', '喝一口先', '在 Nonsense Bar，不管你進門要講多嚴重的事，施明宏的第一句話永遠是：\n「喝一口先。」\n喝完那一口，事情通常就沒那麼嚴重了。\n或者你忘記要講什麼了。', '', 'beer'],
+  ['s32', 'food', '一百種早餐', '《未來的你會懂我的瘋狂》有一百種開場，每一種的第一天早餐桌都長得不一樣。\n這一團有二十個人。\n「明天早餐吃什麼」目前有二十一種意見。\n多的那一種是陳昱的：「煩。」', '', 'chef'],
+  ['s33', 'ack', '不要敷衍我', '讀書會現場：\n「這頁的康德，妳寫得太簡單了。」\n「簡單比較好懂啊。」\n「妳不要敷衍我。」\n這三句對話後來成為永安宮的萬用句型，適用於報告、分帳，以及誰去倒垃圾。', '', 'book'],
+  ['s34', 'draft', '攻略是 AI 寫的', '《擱愛君一擺》八十六個結局的攻略，第一行寫著：「本攻略由 AI 系統性梳理。」\n這本圖鑑也是。\n這個 App 也是。\n理事長負責的部分是說：「不對，重做。」', '', 'headset'],
+  ['s35', 'lend', '朝聖之路', '設定上，「路且徐行」旅行社有一條隱藏路線：西班牙朝聖之路。\n解鎖條件是：要先學西班牙文。\n這一趟日本的解鎖條件比較簡單：有護照，還有不要欠錢。', '', 'hike'],
+  ['s36', 'treat', '戴王冠的人', '請客的人在這個 App 裡有一張專屬貼圖：戴王冠、披紅披風、站在石頭上。\n這張圖要請一次客才看得到。\n目前全團看過的人很少。\n犀牛沒有在暗示什麼。', '', 'king'],
+  ['s37', 'repay', '英文片名', '《未來的你會懂我的瘋狂》需要一個英文名字。\n直翻是：Future You Will Understand My Madness.\n聽起來像一張很吵的專輯。\n目前還沒定案，但還錢的人有投票權。', '', 'cool'],
+  ['s38', 'dispute', '永安宮在大馬路上', '永安宮在大馬路邊，車聲從來沒停過。\n在裡面吵架要用喊的，不然聽不到。\n所以永安宮的人講話都很大聲——不是在生氣，是習慣。\n提異議的時候，也請想像成這個音量。', '', 'mega'],
 ];
 // 人物卡與本人台詞放在上鎖的資料庫裡（不在公開的程式碼中），連上帳本後才載入
 let STORY = STORY0, SAY_ME = SAY_ME0, XSIG = '';
@@ -113,12 +129,13 @@ function historyCards(uid, entries, logs) {
     if (n % 6 === 0) { const st = STORY.filter(x => x[1] === k); if (st.length) out[st[(n >>> 3) % st.length][0]] = at; }
     if (SAY_ME[uid] && n % 5 === 1) out[hid(SAY_ME[uid][(n >>> 2) % SAY_ME[uid].length])] = at;
     if (n % 7 === 3) { const pp = STORY.filter(x => x[1] === 'ppl'); if (pp.length) out[pp[(n >>> 4) % pp.length][0]] = at; }
-    STORY.filter(x => x[4] === uid).forEach(x => { if (!out[x[0]]) out[x[0]] = at; }); };
+    STORY.filter(x => x[4] === uid && x[0].startsWith('pc')).forEach(x => { if (!out[x[0]]) out[x[0]] = at; }); };
   for (const e of entries) { const k = kindOfEntry(e, uid); if (k) { give(k, e.id, e.at); if (e.cat === 'food' && hnum(e.id) % 3 === 0) give('food', e.id + 'f', e.at); } }
   for (const l of logs) { if (l.by !== uid) continue; const t = l.text || ''; const k = /看過|確認了/.test(t) ? 'ack' : /異議/.test(t) ? 'dispute' : /刪除/.test(t) ? 'del' : /發款|公費/.test(t) ? 'fund' : ''; if (k) give(k, l.id || String(l.at), l.at); }
   return out;
 }
 function cardsOf(uid, entries, logs) { const col = entries.find(e => e.id === 'col-' + uid); return { ...historyCards(uid, entries, logs), ...((col && col.got) || {}) }; }
+const KIMG = { owe: ['look', 'smirk', 'mask', 'meh'], lend: ['coin', 'gold', 'cool'], repay: ['cheer', 'jump', 'party', 'beer'], treat: ['heart', 'bigheart', 'king'], fund: ['piggy', 'chest', 'mega'], personal: ['shop', 'boba', 'globe', 'gold'], draft: ['read', 'detective', 'sleep'], tax: ['wallet', 'detective'], del: ['hide', 'shrug'], ack: ['yay', 'clap', 'book'], dispute: ['shock', 'omg', 'fire'], ok: ['yay', 'plant', 'idea', 'haha'] };
 let lastSay = '';
 function sayFor(t, me) {
   if (/複製|下載|失敗|不能|不支援|存不下|上傳|讀不到/.test(t.text || '')) return '';
@@ -129,8 +146,8 @@ function sayFor(t, me) {
   pool = pool.filter(x => x !== lastSay); lastSay = pool[Math.floor(Math.random() * pool.length)] || ''; return lastSay;
 }
 // 抽卡：每次完成動作，有機會掉一張還沒拿過的劇情卡
-function drawStory(k, have, me) { const own = STORY.find(x => x[4] === me && !have[x[0]]); if (own) return own; if (Math.random() < 0.1) { const pp = STORY.filter(x => x[1] === 'ppl' && !have[x[0]]); if (pp.length) return pp[Math.floor(Math.random() * pp.length)]; }
-  if (Math.random() > 0.2) return null; let pool = STORY.filter(x => x[1] === k && !have[x[0]]); if (!pool.length && Math.random() < 0.35) pool = STORY.filter(x => !have[x[0]]); return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null; }
+function drawStory(k, have, me) { const own = STORY.find(x => x[4] === me && x[0].startsWith('pc') && !have[x[0]]); if (own) return own; if (Math.random() < 0.14) { const pp = STORY.filter(x => x[1] === 'ppl' && !have[x[0]]); if (pp.length) return pp[Math.floor(Math.random() * pp.length)]; }
+  if (Math.random() > 0.24) return null; let pool = STORY.filter(x => x[1] === k && !have[x[0]]); if (!pool.length && Math.random() < 0.35) pool = STORY.filter(x => !have[x[0]]); return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null; }
 function ColSheet({ ctx, focus, onClose }) {
   const { me, all } = ctx, cards = buildCards(), logs = Object.values(ctx.store.logs || {});
   const mine = useMemo(() => cardsOf(me, all, logs), [all, ctx.store.logs]);
@@ -145,13 +162,13 @@ function ColSheet({ ctx, focus, onClose }) {
     <div class="note" style="margin-top:12px">每次記帳、還錢、看過新帳…犀牛都會說一句話，那就是一張<b>台詞卡</b>。運氣好會多掉一張<b>劇情卡</b>，可以讀到背後的故事。之前記過的帳也都算進來了。</div>
     <div class="seg" style="margin-top:14px">${[['story', '劇情卡'], ['ppl', '人物卡'], ['line', '台詞卡'], ['rank', '排行榜']].map(([k, n]) => html`<button type="button" key=${k} class=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${n}</button>`)}</div>
     ${(tab === 'story' || tab === 'ppl') && html`<div class="cgrid">${STORY.filter(x => (x[1] === 'ppl') === (tab === 'ppl')).map(([id, k, name, , who]) => html`<button key=${id} class=${'ccard' + (mine[id] ? ' got' : '')} onClick=${() => mine[id] && setOpen(id)} aria-label=${mine[id] ? name : '還沒抽到'}>
-      ${who ? html`<span class="cav"><${Av} id=${who} size=${64} /></span>` : html`<img src=${STK[KLBL[k][1]]} alt="" />`}<b>${mine[id] ? name : who ? nameOf(who) : '？？？'}</b><span>${mine[id] ? '★★★ 點開看劇情' : who ? '記帳、還錢時隨機掉落' : `${KLBL[k][0]}時有機會掉落`}</span></button>`)}
+      ${who && !STORY.find(x => x[0] === id)[5] ? html`<span class="cav"><${Av} id=${who} size=${64} /></span>` : html`<img src=${STK[STORY.find(x => x[0] === id)[5] || KLBL[k][1]]} alt="" />`}<b>${mine[id] ? name : who ? nameOf(who) : '？？？'}</b><span>${mine[id] ? '★★★ 點開看劇情' : who ? '記帳、還錢時隨機掉落' : `${KLBL[k][0]}時有機會掉落`}</span></button>`)}
       ${tab === 'ppl' && !STORY.some(x => x[1] === 'ppl') && html`<div class="card sm ink2" style="grid-column:1/-1">人物卡要連上雲端帳本才會出現。</div>`}</div>`}
     ${tab === 'line' && Object.keys(KLBL).map(k => { const list = lineIds.filter(c => c.k === k); if (!list.length) return null; const n = list.filter(c => mine[c.id]).length;
       return html`<div class="sec" key=${k}><div class="sec-h"><h2>${KLBL[k][0]}</h2><span class="xs ink2">${n} / ${list.length}</span></div><div class="card lines">${list.map(c => html`<div key=${c.id} class=${'lrow' + (mine[c.id] ? ' got' : '')}><i>${mine[c.id] ? '★' : '·'}</i><span>${mine[c.id] ? `「${c.t}」` : '？？？？？？'}</span></div>`)}</div></div>`; })}
     ${tab === 'rank' && html`<div class="sec">${rank.length ? html`<div class="list">${rank.map(([id, n, sn], i) => html`<div class="item" key=${id}><span class="rk">${i + 1}</span><${Av} id=${id} size=${40} /><div class="grow"><div class="t">${nameOf(id)}${id === me ? '（我）' : ''}</div><div class="s">劇情卡 ${sn} 張</div></div><div class="amt"><b>${n}</b><span>張</span></div></div>`)}</div>` : html`<div class="card sm ink2">還沒有人抽到卡。記一筆帳試試。</div>`}
       <p class="xs ink2" style="margin-top:10px">先比劇情卡，再比總張數。只看得到張數，看不到別人抽到哪幾張。</p></div>`}
-    ${st && html`<div class="veil" style="z-index:70" onClick=${e => e.target === e.currentTarget && setOpen('')}><div class="dialog story" role="dialog" aria-label=${st[2]}>${st[4] ? html`<div style="text-align:center;margin-bottom:6px"><${Av} id=${st[4]} size=${84} /></div>` : html`<img src=${STK[KLBL[st[1]][1]]} alt="" />`}<div class="xs" style="color:#B4740A;font-weight:700;letter-spacing:.1em">★★★ ${st[4] ? `人物卡・${nameOf(st[4])}` : '劇情卡'}</div><h3>${st[2]}</h3>
+    ${st && html`<div class="veil" style="z-index:70" onClick=${e => e.target === e.currentTarget && setOpen('')}><div class="dialog story" role="dialog" aria-label=${st[2]}>${st[4] && !st[5] ? html`<div style="text-align:center;margin-bottom:6px"><${Av} id=${st[4]} size=${84} /></div>` : html`<img src=${STK[st[5] || KLBL[st[1]][1]]} alt="" />`}<div class="xs" style="color:#B4740A;font-weight:700;letter-spacing:.1em">★★★ ${st[4] ? `人物卡・${nameOf(st[4])}` : '劇情卡'}</div><h3>${st[2]}</h3>
       ${st[3].split('\n').map((p, i) => html`<p key=${i}>${p}</p>`)}<button class="btn" style="margin-top:14px" onClick=${() => setOpen('')}>收起來</button></div></div>`}
   <//>`;
 }
@@ -1236,6 +1253,7 @@ function Main({ bookKey, onLock }) {
   const [sheet, setSheet] = useState(null), [dlg, setDlg] = useState(null), [toast, setToastRaw] = useState(null);
   const setToast = t => { if (!t) return setToastRaw(null);
     const say = t.say === undefined ? sayFor(t, me) : t.say, nt = { ...t, say };
+    if (say && t.k && KIMG[t.k] && !t.undo) nt.img = STK[KIMG[t.k][Math.floor(Math.random() * KIMG[t.k].length)]];
     if (say && t.say === undefined) { buildCards(); const have = cardsOf(me, all, Object.values(store.logs || {})), now = Date.now(), add = {}; const id = hid(say); if (CARDS.m[id] && !have[id]) add[id] = now;
       const s2 = drawStory(t.k || 'ok', have, me); if (s2) { add[s2[0]] = now; nt.story = s2; }
       nt.fresh = !!add[id];
