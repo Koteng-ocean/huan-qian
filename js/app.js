@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=35';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=35';
-import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=35';
-import { avatarSVG } from './avatars.js?v=35';
-import { iconSVG } from './icons.js?v=35';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=35';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=36';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=36';
+import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=36';
+import { avatarSVG } from './avatars.js?v=36';
+import { iconSVG } from './icons.js?v=36';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=36';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -44,7 +44,7 @@ const SAY = {
   treat: ['請客的人說話最大聲。', '大家快說謝謝！', '恭喜解鎖隱藏結局：請客的人。', '你今天就是永安宮的柯騰。', '這張要裱起來，放在養心殿。', '阿嬤說：好，他是這個家了。', '全員好感度 +20，愛意值爆表。', '民主決定今晚坐你腳上。'],
   fund: ['公費我看著，一毛都不會少。', '大家的錢，要花在刀口上。', '陳昱管錢，就像他打洗衣機一樣專心。', '協會凝聚力 +1。', '管錢的人最辛苦，記得謝謝他。', '夠用就好。——柯騰', '監事表示：煩。但還是會發款。',
     '這筆有進帳，施明宏不用到處問了。', '協會庶務值 +1。'],
-  personal: ['跳鼠比倉鼠帥，這個比不買帥。', '難得來一次，買！', '自己的錢自己花，我不管你。', '我可以買一個就好嗎？——不行，多買幾個。', '這不是花錢，這是「看見的能力」。', '行李箱還裝得下嗎？阿呱說飛船可以載。', '最心動的不一定最適合，但先買再說。',
+  personal: ['小石頭牙醫表示：買可以，甜的吃完要刷牙。', '難得來一次，買！', '自己的錢自己花，我不管你。', '我可以買一個就好嗎？——不行，多買幾個。', '這不是花錢，這是「看見的能力」。', '行李箱還裝得下嗎？阿呱說飛船可以載。', '最心動的不一定最適合，但先買再說。',
     '回去送給阿嬤，她會多煮一鍋紅豆湯。', '柯騰算過劃不來。旻公子說：就買吧。', '記得幫留守永安宮顧貓的曉瑞帶一份。', '三隻貓的罐罐有買嗎？', '心動（火）+10，契合（土）晚點再說。'],
   draft: ['先放我這，晚上記得回來分。', '收據我顧著，你先去玩。', '拖延是當代知識分子的精神症狀。晚上再分沒關係。', '該生展現了極強的時間管理創造性。', '旻公子拖了五年都畢業了，你今晚分得完。', '解鎖物件：收據 ★。'],
   tax: ['正本要留著，過海關要看。', '收據跟商品放一起，別拆封。', '那箱子是特地選的，包裝是有意義的，不要拆。', '機場先過海關再託運喔。', '退稅退得好，回家紅豆湯喝到飽。', '可以丟嗎？——不行，軒立會炸。'],
@@ -68,7 +68,7 @@ const KLBL = { owe: ['欠錢的時候', 'look'], lend: ['幫人墊錢', 'coin'],
 const STORY0 = [
   ['s01', 'owe', '養心殿', '永安宮最大的那間房叫「養心殿」。\n誰封的？柯騰自己封的。\n進得去喝一杯代表信任值夠了。欠錢的人也進得去，只是坐的位子離門比較近。'],
   ['s02', 'lend', '找柯騰', '遊戲攻略寫得很清楚：遇到任何事，「找柯騰」永遠是最強選項。\n但有一個隱藏數值叫「柯騰懶惰值」，太高的時候他不會出手。\n所以今天先墊錢的人，等於幫全團把懶惰值扛掉了。'],
-  ['s03', 'lend', '跳鼠比較帥', '永安宮樓下開了一間牙科加心理諮商，名字叫「跳鼠」。招牌是一隻很胖的鼠站在牙刷上，眼神很哲學。\n陳昱問：「為什麼是跳鼠不是倉鼠？」\n柯騰：「跳鼠比倉鼠帥。」\n朱軒立：「他覺得就好。」'],
+  ['s03', 'lend', '小石頭牙醫', '朱軒立跟柯騰合開了一間牙醫，本來要叫「跳鼠」。\n陳昱問：「為什麼是跳鼠不是倉鼠？」\n柯騰：「跳鼠比倉鼠帥。」\n後來還是改名叫「小石頭牙醫」。\n沒有人知道石頭哪裡比跳鼠帥，但招牌已經做好了。'],
   ['s04', 'food', '雪娥密藏養樂多布丁控肉', '屏東阿嬤的招牌菜：養樂多、布丁，加上控肉，一起熬。\n對，你沒看錯，三樣是同一鍋。\n柯騰的評語：「這是我這輩子吃過最有創意的控肉。」\n沒有人知道這句是不是稱讚。'],
   ['s05', 'food', '郭巧娘氣炸妙手一百道', '有人買了一台大氣炸鍋，要開一門哲學課。\n課名：「郭巧娘氣炸妙手一百道」。\n上課地點：永安宮客廳。\n目前開到第幾道，沒有人敢問。'],
   ['s06', 'tax', '可以丟嗎', '氣炸鍋寄到的時候，是大箱子套小箱子。\n有人問了一句：「箱子可以丟嗎？」\n對方炸了：「那箱子是我特地選的。包裝是有意義的。」\n從此永安宮沒有人敢丟任何箱子。免稅品的也是。'],
