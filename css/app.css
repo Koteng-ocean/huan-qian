@@ -779,3 +779,16 @@ input.fld[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 
 
 /* v27：誰欠我錢 */
 .crow.same { background: var(--soft); border-radius: 14px; padding: 8px 12px; margin-bottom: 6px; border: 0 !important; } .crow.same input { background: #fff; }
+
+/* v33：犀牛圖鑑 */
+.colhead { display: flex; align-items: center; gap: 14px; background: linear-gradient(120deg, #fff 50%, #FFF6E6); } .colhead img { width: 84px; flex: none; }
+.bar { height: 8px; border-radius: 99px; background: #EEF1F5; overflow: hidden; margin-top: 6px; } .bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #F5B84A, #F59E0B); transition: width .4s; }
+.cgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 16px; }
+.ccard { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 14px 10px 12px; border-radius: 20px; background: #F1F3F6; min-height: 150px; }
+.ccard img { width: 70px; filter: grayscale(1) opacity(.28); } .ccard b { font-size: 14.5px; color: var(--mute); line-height: 1.35; } .ccard span { font-size: 11.5px; color: var(--mute); line-height: 1.4; }
+.ccard.got { background: linear-gradient(160deg, #fff, #FFF4DC); box-shadow: 0 0 0 1.5px #F5D08A, var(--sh1); } .ccard.got img { filter: none; } .ccard.got b { color: var(--navy); } .ccard.got span { color: #B4740A; font-weight: 600; }
+.lines { padding: 6px 16px; } .lrow { display: flex; gap: 10px; padding: 10px 0; font-size: 14px; line-height: 1.5; color: var(--mute); } .lrow + .lrow { border-top: 1px solid var(--line); } .lrow i { font-style: normal; flex: none; width: 14px; text-align: center; } .lrow.got { color: var(--ink); } .lrow.got i { color: #F59E0B; }
+.rk { width: 22px; text-align: center; font-family: var(--num); font-weight: 700; color: var(--ink2); flex: none; }
+.dialog.story { text-align: left; max-height: 82vh; overflow: auto; } .dialog.story img { width: 96px; display: block; margin: 0 auto 6px; } .dialog.story h3 { font-size: 20px; color: var(--navy); margin: 4px 0 10px; } .dialog.story p { font-size: 15px; line-height: 1.75; color: var(--ink); margin-top: 8px; }
+.newtag { font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: .06em; color: #fff; background: #F59E0B; border-radius: 6px; padding: 1px 5px; margin-left: 6px; vertical-align: 2px; }
+.toast.talk:has(.storybtn) { flex-wrap: wrap; pointer-events: auto; } .toast .storybtn { flex-basis: 100%; margin: 8px 0 0; height: 36px; background: linear-gradient(90deg, #FFE9B8, #FFD98A); color: #7A4B00; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
