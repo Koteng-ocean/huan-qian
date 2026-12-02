@@ -794,3 +794,7 @@ input.fld[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 
 .toast.talk:has(.storybtn) { flex-wrap: wrap; pointer-events: auto; } .toast .storybtn { flex-basis: 100%; margin: 8px 0 0; height: 36px; background: linear-gradient(90deg, #FFE9B8, #FFD98A); color: #7A4B00; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .ccard .cav { display: block; filter: grayscale(1) opacity(.35); } .ccard.got .cav { filter: none; }
+
+/* v38 */
+.hint.pv { font-size: 14px; font-weight: 700; color: var(--navy); background: #EEF6F1; border-radius: 12px; padding: 8px 12px; line-height: 1.5; }
+.toast.talk:has(.againbtn) { flex-wrap: wrap; pointer-events: auto; } .toast .againbtn { flex-basis: 100%; margin: 8px 0 0; height: 36px; background: var(--soft); color: var(--slate); font-size: 13.5px; }
