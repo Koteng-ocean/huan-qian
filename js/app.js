@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=38';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=38';
-import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=38';
-import { avatarSVG } from './avatars.js?v=38';
-import { iconSVG } from './icons.js?v=38';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=38';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=39';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=39';
+import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=39';
+import { avatarSVG } from './avatars.js?v=39';
+import { iconSVG } from './icons.js?v=39';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=39';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -126,15 +126,79 @@ function kindOfEntry(e, uid) {
 /** 從歷史紀錄推回這個人「應該抽過」哪些卡：同一筆帳永遠對應同一張，所以每支手機算出來都一樣 */
 function historyCards(uid, entries, logs) {
   const out = {}, give = (k, seed, at) => { const pool = SAY[k] || SAY.ok, n = hnum(seed + uid); out[hid(pool[n % pool.length])] = at;
-    if (n % 6 === 0) { const st = STORY.filter(x => x[1] === k); if (st.length) out[st[(n >>> 3) % st.length][0]] = at; }
+    if (n % 3 === 0) { const st = STORY.filter(x => x[1] === k); if (st.length) out[st[(n >>> 3) % st.length][0]] = at; }
     if (SAY_ME[uid] && n % 5 === 1) out[hid(SAY_ME[uid][(n >>> 2) % SAY_ME[uid].length])] = at;
-    if (n % 7 === 3) { const pp = STORY.filter(x => x[1] === 'ppl'); if (pp.length) out[pp[(n >>> 4) % pp.length][0]] = at; }
+    if (n % 4 === 3) { const pp = STORY.filter(x => x[1] === 'ppl'); if (pp.length) out[pp[(n >>> 4) % pp.length][0]] = at; }
     STORY.filter(x => x[4] === uid && x[0].startsWith('pc')).forEach(x => { if (!out[x[0]]) out[x[0]] = at; }); };
   for (const e of entries) { const k = kindOfEntry(e, uid); if (k) { give(k, e.id, e.at); if (e.cat === 'food' && hnum(e.id) % 3 === 0) give('food', e.id + 'f', e.at); } }
   for (const l of logs) { if (l.by !== uid) continue; const t = l.text || ''; const k = /看過|確認了/.test(t) ? 'ack' : /異議/.test(t) ? 'dispute' : /刪除/.test(t) ? 'del' : /發款|公費/.test(t) ? 'fund' : ''; if (k) give(k, l.id || String(l.at), l.at); }
   return out;
 }
 function cardsOf(uid, entries, logs) { const col = entries.find(e => e.id === 'col-' + uid); return { ...historyCards(uid, entries, logs), ...((col && col.got) || {}) }; }
+
+// ── 成就：直接從帳本算出來，所以每個人（就算沒開過 App）都有，每支手機看到的也都一樣 ──
+const ACH = [
+  ['a01', 'hi', '團員證', '名單上有你。\n這是全圖鑑最好拿的一張，也是最重要的一張。', s => true],
+  ['a02', 'look', '有被算到', '有人記帳的時候把你勾進去了。\n恭喜，你是有份的人。', s => s.inN >= 1],
+  ['a03', 'yay', '第一筆', '你親手記下了第一筆帳。\n犀牛那天有偷偷哭。', s => s.rec >= 1],
+  ['a04', 'book', '書記', '記了十筆以上。\n這個團沒有你，帳會是一團漿糊。', s => s.rec >= 10],
+  ['a05', 'coin', '人體提款機', '幫別人先付了三次以上。\n你的錢包比你的嘴巴誠實。', s => s.lendN >= 3],
+  ['a06', 'gold', '大債主', '幫別人先付了十次以上。\n建議回台灣後開一間當鋪。', s => s.lendN >= 10],
+  ['a07', 'cheer', '會還錢的人', '你登記過還款。\n「你會還錢吧？」——會，而且有證據。', s => s.repay >= 1],
+  ['a08', 'party', '錢回來了', '有人還你錢了。\n請截圖，這種事不是天天有。', s => s.recv >= 1],
+  ['a09', 'king', '戴王冠的人', '你請過客。\n全團目前最稀有的物種之一。', s => s.treat >= 1],
+  ['a10', 'bigheart', '被請客', '有人請你。\n請記得對方的臉，下次換你。', s => s.treated >= 1],
+  ['a11', 'piggy', '公費有繳', '公費已繳。\n管理人看你的眼神很溫柔。', s => s.fund >= 1],
+  ['a12', 'shop', '記帳魔人', '個人花費記了十筆以上。\n你知道自己花了多少，這需要勇氣。', s => s.personal >= 10],
+  ['a13', 'wallet', '退稅戰士', '你存過退稅收據。\n那 10% 是你的尊嚴。', s => s.tax >= 1],
+  ['a14', 'chef', '吃貨', '有份的餐飲超過五筆。\n來日本的正事你有在辦。', s => s.food >= 5],
+  ['a15', 'sleep', '夜行性動物', '半夜十二點到五點還在記帳。\n是認真，還是睡不著，犀牛不問。', s => s.night >= 1],
+  ['a16', 'shrug', '後悔藥', '你改過或刪過帳。\n人生不能重來，但帳可以。', s => s.fix >= 1],
+  ['a17', 'clap', '有在看帳', '你按過「知道了」。\n已讀而且有回，稀有。', s => s.ack >= 1],
+  ['a18', 'mega', '異議人士', '你提過異議。\n永安宮的音量，你有學到。', s => s.dispute >= 1],
+  ['a19', 'heart', '連體嬰', '', s => s.pairN >= 5],
+  ['a20', 'boba', '你說你只吃了一碗粉', '有一筆帳，你的份不到 ¥500。\n犀牛相信你。大概。', s => s.tiny >= 1],
+  ['a21', 'chest', '大戶', '一次先付了三萬日幣以上。\n刷卡的手沒有抖，很帥。', s => s.big >= 1],
+  ['a22', 'jump', '人氣王', '有份的帳超過十五筆。\n大家吃飯都想到你——或是你都在。', s => s.inN >= 15],
+  ['a23', 'detective', '收藏家', '圖鑑收集超過三十張。\n你來日本到底是玩還是抽卡。', s => s.cards >= 30],
+  ['a24', 'grad', '圖鑑大師', '圖鑑收集超過八十張。\n這份毅力拿去寫論文早就畢業了。', s => s.cards >= 80],
+  ['t01', 'gold', '全團提款機', '全團幫別人墊最多錢的人。\n只有一位。請大家對他好一點。', s => s.topLend],
+  ['t02', 'book', '首席書記', '全團記最多筆的人。\n只有一位。沒有他就沒有這本帳。', s => s.topRec],
+  ['t03', 'king', '圖鑑王', '全團卡片最多的人。\n只有一位。目前。', s => s.topCards],
+  ['g01', 'party', '全團：破五十筆', '全團一起記了五十筆分帳。\n這是大家一起解鎖的。', s => s.gExp >= 50],
+  ['g02', 'fire', '全團：破一百筆', '全團一起記了一百筆分帳。\n到底買了什麼。', s => s.gExp >= 100],
+  ['g03', 'globe', '全團：十五人到齊', '有十五個人以上親手記過帳。\n這個團是真的有在用。', s => s.gUsers >= 15],
+  ['g04', 'beer', '全團：有人還錢了', '全團已經登記了十筆還款。\n「你還願意還錢嗎？」——願意。', s => s.gRepay >= 10],
+];
+function achStats(entries, logs, cardN) {
+  const st = {}, z = () => ({ inN: 0, rec: 0, lendN: 0, lendAmt: 0, repay: 0, recv: 0, treat: 0, treated: 0, fund: 0, personal: 0, tax: 0, food: 0, night: 0, fix: 0, ack: 0, dispute: 0, tiny: 0, big: 0, pair: {}, pairN: 0, pairWho: '', cards: 0 });
+  for (const p of P) st[p.id] = z(); const g = { gExp: 0, gRepay: 0 };
+  for (const e of entries) { if (e.deleted) continue; const b = st[e.by];
+    if (b && ['expense', 'transfer', 'personal', 'fundIn', 'tax'].includes(e.type)) { b.rec++; const h = new Date(e.at + 9 * 3600e3).getUTCHours(); if (h < 5) b.night++; }
+    if (e.type === 'personal' && st[e.owner]) st[e.owner].personal++;
+    if (e.type === 'tax' && st[e.owner]) st[e.owner].tax++;
+    if (e.type === 'transfer') { g.gRepay++; if (st[e.from]) st[e.from].repay++; if (st[e.to]) st[e.to].recv++; }
+    if (e.type === 'fundIn') for (const id of Object.keys(e.shares)) if (st[id]) st[id].fund++;
+    if (e.type !== 'expense') continue; g.gExp++;
+    let fx; try { fx = effects(e, RATE); } catch { continue; } const ppl = e.people.filter(id => st[id]);
+    for (const id of ppl) { const s = st[id]; s.inN++; if (e.cat === 'food') s.food++; for (const o of ppl) if (o !== id) s.pair[o] = (s.pair[o] || 0) + 1; }
+    if (!e.fund && !e.treat) for (const id of ppl) { const c = (fx.sharesC || {})[id] || 0; if (c > 0 && c < 50000) st[id].tiny++; }
+    for (const id of Object.keys(fx.deltas)) { const s = st[id], d = fx.deltas[id]; if (!s) continue; if (d > 0) { if (e.treat) s.treat++; else { s.lendN++; s.lendAmt += d; if (d >= 3000000) s.big++; } } }
+    if (e.treat) for (const id of ppl) if (!(fx.deltas[id] > 0)) st[id].treated++;
+  }
+  for (const l of logs) { const s = st[l.by]; if (!s) continue; const t = l.text || ''; if (/看過|確認了|知道了/.test(t)) s.ack++; else if (/異議/.test(t)) s.dispute++; else if (/刪除|修改|改了|更新/.test(t)) s.fix++; }
+  let users = 0; const top = k => { let m = 0, w = ''; for (const p of P) { const v = st[p.id][k]; if (v > m) { m = v; w = p.id; } } return w; };
+  for (const p of P) { const s = st[p.id]; if (s.rec) users++; s.cards = cardN[p.id] || 0; for (const o of Object.keys(s.pair)) if (s.pair[o] > s.pairN) { s.pairN = s.pair[o]; s.pairWho = o; } }
+  const tl = top('lendAmt'), tr = top('rec'), tc = top('cards');
+  for (const p of P) Object.assign(st[p.id], g, { gUsers: users, topLend: p.id === tl, topRec: p.id === tr, topCards: p.id === tc });
+  return st;
+}
+/** 回傳 { uid: [成就 id…] } */
+function achAll(entries, logs) { buildCards(); const cardN = {}; for (const p of P) { const c = cardsOf(p.id, entries, logs); cardN[p.id] = Object.keys(c).filter(id => CARDS.m[id] || STORY.some(x => x[0] === id)).length; }
+  const st = achStats(entries, logs, cardN), out = {}; for (const p of P) out[p.id] = ACH.filter(a => { try { return !!a[4](st[p.id]); } catch { return false; } }).map(a => a[0]); out._st = st; return out; }
+const achDesc = (a, s) => a[0] === 'a19' ? `你跟 ${s && s.pairWho ? nameOf(s.pairWho) : '某個人'} 一起分了 ${s ? s.pairN : 5} 筆帳。\n回台灣後建議分開幾天，冷靜一下。` : a[3];
+// 大放送：每天可以免費抽幾張
+const FREE = 5, drawKey = () => 'hym:draw:' + today();
 const KIMG = { owe: ['look', 'smirk', 'mask', 'meh'], lend: ['coin', 'gold', 'cool'], repay: ['cheer', 'jump', 'party', 'beer'], treat: ['heart', 'bigheart', 'king'], fund: ['piggy', 'chest', 'mega'], personal: ['shop', 'boba', 'globe', 'gold'], draft: ['read', 'detective', 'sleep'], tax: ['wallet', 'detective'], del: ['hide', 'shrug'], ack: ['yay', 'clap', 'book'], dispute: ['shock', 'omg', 'fire'], ok: ['yay', 'plant', 'idea', 'haha'] };
 let lastSay = '';
 function sayFor(t, me) {
@@ -146,12 +210,19 @@ function sayFor(t, me) {
   pool = pool.filter(x => x !== lastSay); lastSay = pool[Math.floor(Math.random() * pool.length)] || ''; return lastSay;
 }
 // 抽卡：每次完成動作，有機會掉一張還沒拿過的劇情卡
-function drawStory(k, have, me) { const own = STORY.find(x => x[4] === me && x[0].startsWith('pc') && !have[x[0]]); if (own) return own; if (Math.random() < 0.14) { const pp = STORY.filter(x => x[1] === 'ppl' && !have[x[0]]); if (pp.length) return pp[Math.floor(Math.random() * pp.length)]; }
-  if (Math.random() > 0.24) return null; let pool = STORY.filter(x => x[1] === k && !have[x[0]]); if (!pool.length && Math.random() < 0.35) pool = STORY.filter(x => !have[x[0]]); return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null; }
-function ColSheet({ ctx, focus, onClose }) {
+function drawStory(k, have, me) { const own = STORY.find(x => x[4] === me && x[0].startsWith('pc') && !have[x[0]]); if (own) return own; if (Math.random() < 0.3) { const pp = STORY.filter(x => x[1] === 'ppl' && !have[x[0]]); if (pp.length) return pp[Math.floor(Math.random() * pp.length)]; }
+  if (Math.random() > 0.6) return null; let pool = STORY.filter(x => x[1] === k && !have[x[0]]); if (!pool.length && Math.random() < 0.35) pool = STORY.filter(x => !have[x[0]]); return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null; }
+function ColSheet({ ctx, focus, tab0, onClose }) {
   const { me, all } = ctx, cards = buildCards(), logs = Object.values(ctx.store.logs || {});
   const mine = useMemo(() => cardsOf(me, all, logs), [all, ctx.store.logs]);
-  const [open, setOpen] = useState(focus || ''), [tab, setTab] = useState('story');
+  const [open, setOpen] = useState(focus || ''), [tab, setTab] = useState(tab0 || 'story'), [ao, setAo] = useState(''), [left, setLeft] = useState(() => Math.max(0, FREE - (Number(lsGet(drawKey(), '0')) || 0)));
+  const ach = useMemo(() => achAll(all, logs), [all, ctx.store.logs]), myAch = ach[me] || [], aSel = ACH.find(a => a[0] === ao);
+  const freeDraw = () => { if (left <= 0) return; const pool = STORY.filter(x => !mine[x[0]]), lp = Object.values(cards).filter(c => (!c.who || c.who === me) && !mine[c.id]);
+    const pick = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null, lpick = !pick && lp.length ? lp[Math.floor(Math.random() * lp.length)] : null;
+    if (!pick && !lpick) { ctx.toast('全部都被你抽完了，犀牛沒東西可以給了', STK.shock, '', ''); return; }
+    lsSet(drawKey(), String(FREE - left + 1)); setLeft(left - 1); buzz(18); const cid = 'col-' + me, now = Date.now(), id = pick ? pick[0] : lpick.id, ex = all.find(e => e.id === cid);
+    ctx.store.write(ex ? { [`entries/${cid}/got/${id}`]: now } : { ['entries/' + cid]: { id: cid, type: 'col', owner: me, by: me, at: now, got: { [id]: now } } });
+    if (pick) { setTab(pick[1] === 'ppl' ? 'ppl' : 'story'); setOpen(pick[0]); } else { setTab('line'); ctx.toast(`抽到台詞卡：「${lpick.t}」`, STK.yay, '', ''); } };
   const lineIds = Object.values(cards).filter(c => !c.who || c.who === me), total = STORY.length + lineIds.length;
   const got = STORY.filter(x => mine[x[0]]).length + lineIds.filter(c => mine[c.id]).length;
   const rank = useMemo(() => P.map(p => { const c = cardsOf(p.id, all, logs); return [p.id, Object.keys(c).filter(id => cards[id] || STORY.some(x => x[0] === id)).length, STORY.filter(x => c[x[0]]).length]; }).filter(x => x[1] > 0).sort((a, b) => b[2] - a[2] || b[1] - a[1]), [all, ctx.store.logs]);
@@ -159,14 +230,22 @@ function ColSheet({ ctx, focus, onClose }) {
   return html`<${Sheet} title="犀牛圖鑑" onClose=${onClose} full>
     <div class="card colhead"><img src=${STK.rich} alt="" /><div class="grow"><div class="sm ink2">我收集到</div><div class="num sbig">${got}<span class="xs ink2">　/ ${total} 張</span></div>
       <div class="bar"><i style=${`width:${Math.round(got / total * 100)}%`}></i></div><div class="xs ink2" style="margin-top:6px">劇情＋人物卡 ${STORY.filter(x => mine[x[0]]).length} / ${STORY.length}　·　台詞卡 ${lineIds.filter(c => mine[c.id]).length} / ${lineIds.length}</div></div></div>
+    <button class="btn gacha" disabled=${left <= 0} onClick=${freeDraw}>${left > 0 ? `🎁 日本快結束大放送・免費抽一張（今天還有 ${left} 次）` : '今天的免費抽卡用完了，明天再來'}</button>
     <div class="note" style="margin-top:12px">每次記帳、還錢、看過新帳…犀牛都會說一句話，那就是一張<b>台詞卡</b>。運氣好會多掉一張<b>劇情卡</b>，可以讀到背後的故事。之前記過的帳也都算進來了。</div>
-    <div class="seg" style="margin-top:14px">${[['story', '劇情卡'], ['ppl', '人物卡'], ['line', '台詞卡'], ['rank', '排行榜']].map(([k, n]) => html`<button type="button" key=${k} class=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${n}</button>`)}</div>
+    <div class="seg" style="margin-top:14px">${[['story', '劇情'], ['ppl', '人物'], ['line', '台詞'], ['ach', '成就'], ['rank', '排行']].map(([k, n]) => html`<button type="button" key=${k} class=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${n}</button>`)}</div>
     ${(tab === 'story' || tab === 'ppl') && html`<div class="cgrid">${STORY.filter(x => (x[1] === 'ppl') === (tab === 'ppl')).map(([id, k, name, , who]) => html`<button key=${id} class=${'ccard' + (mine[id] ? ' got' : '')} onClick=${() => mine[id] && setOpen(id)} aria-label=${mine[id] ? name : '還沒抽到'}>
       ${who && !STORY.find(x => x[0] === id)[5] ? html`<span class="cav"><${Av} id=${who} size=${64} /></span>` : html`<img src=${STK[STORY.find(x => x[0] === id)[5] || KLBL[k][1]]} alt="" />`}<b>${mine[id] ? name : who ? nameOf(who) : '？？？'}</b><span>${mine[id] ? '★★★ 點開看劇情' : who ? '記帳、還錢時隨機掉落' : `${KLBL[k][0]}時有機會掉落`}</span></button>`)}
       ${tab === 'ppl' && !STORY.some(x => x[1] === 'ppl') && html`<div class="card sm ink2" style="grid-column:1/-1">人物卡要連上雲端帳本才會出現。</div>`}</div>`}
     ${tab === 'line' && Object.keys(KLBL).map(k => { const list = lineIds.filter(c => c.k === k); if (!list.length) return null; const n = list.filter(c => mine[c.id]).length;
       return html`<div class="sec" key=${k}><div class="sec-h"><h2>${KLBL[k][0]}</h2><span class="xs ink2">${n} / ${list.length}</span></div><div class="card lines">${list.map(c => html`<div key=${c.id} class=${'lrow' + (mine[c.id] ? ' got' : '')}><i>${mine[c.id] ? '★' : '·'}</i><span>${mine[c.id] ? `「${c.t}」` : '？？？？？？'}</span></div>`)}</div></div>`; })}
-    ${tab === 'rank' && html`<div class="sec">${rank.length ? html`<div class="list">${rank.map(([id, n, sn], i) => html`<div class="item" key=${id}><span class="rk">${i + 1}</span><${Av} id=${id} size=${40} /><div class="grow"><div class="t">${nameOf(id)}${id === me ? '（我）' : ''}</div><div class="s">劇情卡 ${sn} 張</div></div><div class="amt"><b>${n}</b><span>張</span></div></div>`)}</div>` : html`<div class="card sm ink2">還沒有人抽到卡。記一筆帳試試。</div>`}
+    ${tab === 'ach' && html`<div class="sec"><div class="sec-h"><h2>我的成就</h2><span class="xs ink2">${myAch.length} / ${ACH.length}</span></div>
+      <div class="cgrid">${ACH.map(a => { const on = myAch.includes(a[0]), who = P.filter(p => ach[p.id].includes(a[0])); return html`<button key=${a[0]} class=${'ccard ach' + (on ? ' got' : '')} onClick=${() => setAo(a[0])}><img src=${STK[a[1]] || STK.yay} alt="" /><b>${a[2]}</b><span>${on ? '✓ 已解鎖' : who.length ? `${who.length} 人拿到了` : '還沒有人拿到'}</span></button>`; })}</div>
+      <p class="xs ink2" style="margin-top:10px">成就是從帳本直接算出來的，就算沒開過 App 的人也有份。點開可以看誰拿到了。</p></div>`}
+    ${aSel && html`<div class="veil" style="z-index:70" onClick=${e => e.target === e.currentTarget && setAo('')}><div class="dialog story" role="dialog" aria-label=${aSel[2]}><img src=${STK[aSel[1]] || STK.yay} alt="" /><div class="xs" style="color:#B4740A;font-weight:700;letter-spacing:.1em">${myAch.includes(aSel[0]) ? '✓ 成就已解鎖' : '成就・還沒解鎖'}</div><h3>${aSel[2]}</h3>
+      ${achDesc(aSel, ach._st[me]).split('\n').map((p, i) => html`<p key=${i}>${p}</p>`)}
+      ${(() => { const who = P.filter(p => ach[p.id].includes(aSel[0])); return html`<div class="achwho"><div class="xs ink2">${who.length ? `拿到的人（${who.length}）` : '目前還沒有人拿到，搶頭香'}</div><div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px;justify-content:center">${who.map(p => html`<span class="chip" key=${p.id}>${p.name}</span>`)}</div></div>`; })()}
+      <button class="btn" style="margin-top:14px" onClick=${() => setAo('')}>收起來</button></div></div>`}
+    ${tab === 'rank' && html`<div class="sec">${rank.length ? html`<div class="list">${rank.map(([id, n, sn], i) => html`<div class="item" key=${id}><span class="rk">${i + 1}</span><${Av} id=${id} size=${40} /><div class="grow"><div class="t">${nameOf(id)}${id === me ? '（我）' : ''}</div><div class="s">劇情卡 ${sn} 張　·　成就 ${(ach[id] || []).length} 個</div></div><div class="amt"><b>${n}</b><span>張</span></div></div>`)}</div>` : html`<div class="card sm ink2">還沒有人抽到卡。記一筆帳試試。</div>`}
       <p class="xs ink2" style="margin-top:10px">先比劇情卡，再比總張數。只看得到張數，看不到別人抽到哪幾張。</p></div>`}
     ${st && html`<div class="veil" style="z-index:70" onClick=${e => e.target === e.currentTarget && setOpen('')}><div class="dialog story" role="dialog" aria-label=${st[2]}>${st[4] && !st[5] ? html`<div style="text-align:center;margin-bottom:6px"><${Av} id=${st[4]} size=${84} /></div>` : html`<img src=${STK[st[5] || KLBL[st[1]][1]]} alt="" />`}<div class="xs" style="color:#B4740A;font-weight:700;letter-spacing:.1em">★★★ ${st[4] ? `人物卡・${nameOf(st[4])}` : '劇情卡'}</div><h3>${st[2]}</h3>
       ${st[3].split('\n').map((p, i) => html`<p key=${i}>${p}</p>`)}<button class="btn" style="margin-top:14px" onClick=${() => setOpen('')}>收起來</button></div></div>`}
@@ -1189,7 +1268,7 @@ function MeTab({ ctx }) {
       <button class="item" onClick=${() => ctx.open({ k: 'transfer' })}><div class="ico c-tr"><${Ico} n="tr" /></div><div class="grow"><div class="t">登記還款／私下借錢</div><div class="s">有人先還錢了，記一下</div></div><span class="mute">›</span></button>
     </div></div>
     <div class="sec"><div class="sec-h"><h2>全團<span class="en">紀錄與說明</span></h2></div><div class="list">
-      <button class="item" onClick=${() => ctx.open({ k: 'col' })}><div class="ico c-fund"><${Ico} n="coin" /></div><div class="grow"><div class="t">犀牛圖鑑</div><div class="s">我抽到的台詞卡、劇情卡，還有排行榜</div></div><span class="mute">›</span></button>
+      <button class="item" onClick=${() => ctx.open({ k: 'col' })}><div class="ico c-fund"><${Ico} n="coin" /></div><div class="grow"><div class="t">犀牛圖鑑</div><div class="s">台詞卡、劇情卡、成就，還有排行榜</div></div><span class="mute">›</span></button>
       <button class="item" onClick=${() => ctx.open({ k: 'activity' })}><div class="ico c-transit"><${Ico} n="log" /></div><div class="grow"><div class="t">活動紀錄</div><div class="s">誰新增、修改、刪除了什麼</div></div><span class="mute">›</span></button>
       <button class="item" onClick=${ctx.act.copySummary}><div class="ico c-other"><${Ico} n="log" /></div><div class="grow"><div class="t">複製今日摘要</div><div class="s">貼到 LINE 群：今天花多少、誰還沒確認</div></div><span class="mute">›</span></button>
       <button class="item" onClick=${() => ctx.open({ k: 'guide' })}><div class="ico c-other"><${Ico} n="guide" /></div><div class="grow"><div class="t">怎麼分帳</div><div class="s">誰記、怎麼記、公費與清算的說明</div></div><span class="mute">›</span></button>
@@ -1262,7 +1341,7 @@ function Main({ bookKey, onLock }) {
     const say = t.say === undefined ? sayFor(t, me) : t.say, nt = { ...t, say };
     if (say && t.k && KIMG[t.k] && !t.undo) nt.img = STK[KIMG[t.k][Math.floor(Math.random() * KIMG[t.k].length)]];
     if (say && t.say === undefined) { buildCards(); const have = cardsOf(me, all, Object.values(store.logs || {})), now = Date.now(), add = {}; const id = hid(say); if (CARDS.m[id] && !have[id]) add[id] = now;
-      const s2 = drawStory(t.k || 'ok', have, me); if (s2) { add[s2[0]] = now; nt.story = s2; }
+      const s2 = t.gift ? (STORY.filter(x => !have[x[0]]).sort(() => Math.random() - 0.5)[0] || null) : drawStory(t.k || 'ok', have, me); if (s2) { add[s2[0]] = now; nt.story = s2; }
       nt.fresh = !!add[id];
       if (Object.keys(add).length) { const cid = 'col-' + me, ex = all.find(e => e.id === cid); store.write(ex ? Object.fromEntries(Object.entries(add).map(([k, v]) => [`entries/${cid}/got/${k}`, v])) : { ['entries/' + cid]: { id: cid, type: 'col', owner: me, by: me, at: now, got: add } }); } }
     setToastRaw(nt); };
@@ -1294,7 +1373,7 @@ function Main({ bookKey, onLock }) {
   const S = useMemo(() => summarize(all, P, RATE), [all]);
   const unread = useMemo(() => Object.values(store.logs || {}).some(l => l.by !== me && !seen.has(l.id)), [store.logs, seen, me]);
   useEffect(() => { if (toast) buzz([10, 36, 14]); }, [toast]);
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.undo ? 6000 : toast.story ? 5200 : toast.again ? 4200 : toast.say ? 2600 : 1800); return () => clearTimeout(t); }, [toast]);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.undo ? 6000 : toast.story || toast.ach ? 6000 : toast.again ? 4200 : toast.say ? 2600 : 1800); return () => clearTimeout(t); }, [toast]);
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
 
   const log = (text, eid) => { const id = newId(); return { ['logs/' + id]: { id, at: Date.now(), by: me, text, ...(eid ? { eid } : {}) } }; };
@@ -1377,8 +1456,18 @@ function Main({ bookKey, onLock }) {
   };
   const setMe = id => { const first = !Object.values(store.logs || {}).some(l => l.by === id); lsSet('hym:me', id); setMeS(id);
     if (first) { const lid = 'join-' + id; store.write({ ['logs/' + lid]: { id: lid, at: Date.now(), by: id, text: '加入了帳本' } }); } };
+  // 新成就通知＋每天登入禮（大放送）
+  const achMine = useMemo(() => (me ? achAll(all, Object.values(store.logs || {}))[me] || [] : []), [all, store.logs, me]);
+  useEffect(() => { if (!me || !all.length || (navigator.webdriver && !lsGet('hym:testgift', ''))) return; const t = setTimeout(() => { if (document.querySelector('.sheet, .veil')) return;
+    const key = 'hym:ach:' + me; let seen = null; try { seen = JSON.parse(lsGet(key, 'null')); } catch { /* ignore */ }
+    const fresh = achMine.filter(id => !seen || !seen.includes(id)); const giftDue = lsGet('hym:gift', '') !== today();
+    if (!fresh.length && !giftDue) return; lsSet(key, JSON.stringify(achMine)); const names = fresh.map(id => (ACH.find(a => a[0] === id) || [])[2]).filter(Boolean);
+    const achTxt = fresh.length ? (seen ? `解鎖成就「${names[0]}」${names.length > 1 ? `等 ${names.length} 個` : ''}` : `你已經有 ${names.length} 個成就`) : '';
+    if (giftDue) { lsSet('hym:gift', today()); setToast({ text: '大放送！今天的登入禮', k: 'ok', gift: true, ach: achTxt || null }); }
+    else setToast({ text: '新成就！', k: 'ok', say: '', img: STK.party, ach: achTxt });
+  }, 1800); return () => clearTimeout(t); }, [achMine.join(','), me, all.length > 0]);
   useEffect(() => { if (me && !lsGet('hym:guide', '')) { lsSet('hym:guide', '1'); setSheet({ k: 'guide' }); } }, [me]);
-  const ctx = { store, me, cur, all, S, act, final, keeper, plan, stale: final && fmeta.sig !== ledgerSig, show: e => disp(entryAmount(e), e.currency), open: setSheet, go: setTab, confirm: setDlg, toast: (text, img, k) => setToast({ text, img, k }) };
+  const ctx = { store, me, cur, all, S, act, final, keeper, plan, stale: final && fmeta.sig !== ledgerSig, show: e => disp(entryAmount(e), e.currency), open: setSheet, go: setTab, confirm: setDlg, toast: (text, img, k, say) => setToast({ text, img, k, ...(say !== undefined ? { say } : {}) }) };
 
   if (!me) return html`<${WhoAmI} onPick=${setMe} />`;
   if (sheet && sheet.k === 'who') return html`<${WhoAmI} current=${me} onPick=${id => { setMe(id); setSheet(null); }} onClose=${() => setSheet(null)} />`;
@@ -1404,7 +1493,7 @@ function Main({ bookKey, onLock }) {
     ${sheet && sheet.k === 'tax' && html`<${TaxSheet} ctx=${ctx} onClose=${close} />`}
     ${sheet && sheet.k === 'shops' && html`<${ShopSheet} ctx=${ctx} onClose=${close} />`}
     ${sheet && sheet.k === 'owe' && html`<${OweSheet} ctx=${ctx} onClose=${close} />`}
-    ${sheet && sheet.k === 'col' && html`<${ColSheet} key=${sheet.focus || 'col'} ctx=${ctx} focus=${sheet.focus} onClose=${close} />`}
+    ${sheet && sheet.k === 'col' && html`<${ColSheet} key=${sheet.focus || sheet.tab || 'col'} ctx=${ctx} focus=${sheet.focus} tab0=${sheet.tab} onClose=${close} />`}
     ${sheet && sheet.k === 'snaps' && html`<${SnapSheet} ctx=${ctx} onClose=${close} />`}
     ${sheet && sheet.k === 'taxAdd' && html`<${TaxAddSheet} key=${(sheet.edit && sheet.edit.id) || 'newt'} ctx=${ctx} edit=${sheet.edit} onClose=${close} />`}
     ${sheet && sheet.k === 'personal' && html`<${PersonalSheet} key=${(sheet.edit && sheet.edit.id) || 'new'} ctx=${ctx} edit=${sheet.edit} onClose=${close} />`}
@@ -1417,7 +1506,8 @@ function Main({ bookKey, onLock }) {
       <div class="sheet-b"><div class="list">${[['draft', 'camera', 'c-other', '先拍起來，晚上再分', '拍下收據先收著'], ['add', 'food', 'c-food', '記一筆分帳', '剛結帳、幫人先付'], ['fundOut', 'fund', 'c-fund', '公費請款', '門票、計程車、一起煮飯'], ['transfer', 'tr', 'c-tr', '還錢・收錢', '私下把錢給了誰'], ['personal', 'shop', 'c-shop', '個人花費', '自己的，不用分'], ['tax', 'coin', 'c-fund', '退稅收據', '免稅收據拍照備份']].map(([k, ic, c, t, d]) => html`<button class="item" key=${k} onClick=${() => { setMenu(false); setSheet({ k }); }}><div class=${'ico ' + c}><${Ico} n=${ic} /></div><div class="grow"><div class="t">${t}</div><div class="s">${d}</div></div><span class="chev">›</span></button>`)}</div></div></div></div>`}
     ${toast && html`<div class=${'toast' + (toast.undo ? ' act' : '') + (toast.say ? ' talk' : '')} role="status" key=${toast.text + toast.say}>${toast.img && html`<img src=${toast.img} alt="" />`}<div class="tt"><b>${toast.text}${toast.fresh && html`<em class="newtag">NEW</em>`}</b>${toast.say && html`<span>「${toast.say}」</span>`}</div>${toast.undo && html`<button onClick=${toast.undo}>復原</button>`}
       ${toast.again && html`<button class="againbtn" onClick=${toast.again}>＋ 再記一筆</button>`}
-      ${toast.story && html`<button class="storybtn" onClick=${() => { setSheet({ k: 'col', focus: toast.story[0] }); setToastRaw(null); }}>✨ 抽到${toast.story[4] ? '人物卡' : '劇情卡'}「${toast.story[2]}」　看劇情 ›</button>`}</div>`}`;
+      ${toast.story && html`<button class="storybtn" onClick=${() => { setSheet({ k: 'col', focus: toast.story[0] }); setToastRaw(null); }}>✨ 抽到${toast.story[4] ? '人物卡' : '劇情卡'}「${toast.story[2]}」　看劇情 ›</button>`}
+      ${toast.ach && html`<button class="storybtn" onClick=${() => { setSheet({ k: 'col', tab: 'ach' }); setToastRaw(null); }}>🏅 ${toast.ach}　去看看 ›</button>`}</div>`}`;
 }
 render(html`<${App} />`, document.getElementById('app'));
 
