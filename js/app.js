@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=39';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=39';
-import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=39';
-import { avatarSVG } from './avatars.js?v=39';
-import { iconSVG } from './icons.js?v=39';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=39';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=40';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=40';
+import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=40';
+import { avatarSVG } from './avatars.js?v=40';
+import { iconSVG } from './icons.js?v=40';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=40';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -198,7 +198,7 @@ function achAll(entries, logs) { buildCards(); const cardN = {}; for (const p of
   const st = achStats(entries, logs, cardN), out = {}; for (const p of P) out[p.id] = ACH.filter(a => { try { return !!a[4](st[p.id]); } catch { return false; } }).map(a => a[0]); out._st = st; return out; }
 const achDesc = (a, s) => a[0] === 'a19' ? `你跟 ${s && s.pairWho ? nameOf(s.pairWho) : '某個人'} 一起分了 ${s ? s.pairN : 5} 筆帳。\n回台灣後建議分開幾天，冷靜一下。` : a[3];
 // 大放送：每天可以免費抽幾張
-const FREE = 5, drawKey = () => 'hym:draw:' + today();
+const FREE = 5, SLOT = 6 * 3600e3, slotNo = () => Math.floor((Date.now() + 9 * 3600e3) / SLOT), drawKey = () => 'hym:draw:' + slotNo(), nextSlot = () => { const d = new Date((slotNo() + 1) * SLOT - 9 * 3600e3); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const KIMG = { owe: ['look', 'smirk', 'mask', 'meh'], lend: ['coin', 'gold', 'cool'], repay: ['cheer', 'jump', 'party', 'beer'], treat: ['heart', 'bigheart', 'king'], fund: ['piggy', 'chest', 'mega'], personal: ['shop', 'boba', 'globe', 'gold'], draft: ['read', 'detective', 'sleep'], tax: ['wallet', 'detective'], del: ['hide', 'shrug'], ack: ['yay', 'clap', 'book'], dispute: ['shock', 'omg', 'fire'], ok: ['yay', 'plant', 'idea', 'haha'] };
 let lastSay = '';
 function sayFor(t, me) {
@@ -230,7 +230,7 @@ function ColSheet({ ctx, focus, tab0, onClose }) {
   return html`<${Sheet} title="犀牛圖鑑" onClose=${onClose} full>
     <div class="card colhead"><img src=${STK.rich} alt="" /><div class="grow"><div class="sm ink2">我收集到</div><div class="num sbig">${got}<span class="xs ink2">　/ ${total} 張</span></div>
       <div class="bar"><i style=${`width:${Math.round(got / total * 100)}%`}></i></div><div class="xs ink2" style="margin-top:6px">劇情＋人物卡 ${STORY.filter(x => mine[x[0]]).length} / ${STORY.length}　·　台詞卡 ${lineIds.filter(c => mine[c.id]).length} / ${lineIds.length}</div></div></div>
-    <button class="btn gacha" disabled=${left <= 0} onClick=${freeDraw}>${left > 0 ? `🎁 日本快結束大放送・免費抽一張（今天還有 ${left} 次）` : '今天的免費抽卡用完了，明天再來'}</button>
+    <button class="btn gacha" disabled=${left <= 0} onClick=${freeDraw}>${left > 0 ? `🎁 大放送・免費抽一張（還有 ${left} 次，每 6 小時補滿）` : `抽完了！${nextSlot()} 補滿 ${FREE} 次，再來`}</button>
     <div class="note" style="margin-top:12px">每次記帳、還錢、看過新帳…犀牛都會說一句話，那就是一張<b>台詞卡</b>。運氣好會多掉一張<b>劇情卡</b>，可以讀到背後的故事。之前記過的帳也都算進來了。</div>
     <div class="seg" style="margin-top:14px">${[['story', '劇情'], ['ppl', '人物'], ['line', '台詞'], ['ach', '成就'], ['rank', '排行']].map(([k, n]) => html`<button type="button" key=${k} class=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${n}</button>`)}</div>
     ${(tab === 'story' || tab === 'ppl') && html`<div class="cgrid">${STORY.filter(x => (x[1] === 'ppl') === (tab === 'ppl')).map(([id, k, name, , who]) => html`<button key=${id} class=${'ccard' + (mine[id] ? ' got' : '')} onClick=${() => mine[id] && setOpen(id)} aria-label=${mine[id] ? name : '還沒抽到'}>
@@ -1460,10 +1460,10 @@ function Main({ bookKey, onLock }) {
   const achMine = useMemo(() => (me ? achAll(all, Object.values(store.logs || {}))[me] || [] : []), [all, store.logs, me]);
   useEffect(() => { if (!me || !all.length || (navigator.webdriver && !lsGet('hym:testgift', ''))) return; const t = setTimeout(() => { if (document.querySelector('.sheet, .veil')) return;
     const key = 'hym:ach:' + me; let seen = null; try { seen = JSON.parse(lsGet(key, 'null')); } catch { /* ignore */ }
-    const fresh = achMine.filter(id => !seen || !seen.includes(id)); const giftDue = lsGet('hym:gift', '') !== today();
+    const fresh = achMine.filter(id => !seen || !seen.includes(id)); const giftDue = lsGet('hym:gift', '') !== String(slotNo());
     if (!fresh.length && !giftDue) return; lsSet(key, JSON.stringify(achMine)); const names = fresh.map(id => (ACH.find(a => a[0] === id) || [])[2]).filter(Boolean);
     const achTxt = fresh.length ? (seen ? `解鎖成就「${names[0]}」${names.length > 1 ? `等 ${names.length} 個` : ''}` : `你已經有 ${names.length} 個成就`) : '';
-    if (giftDue) { lsSet('hym:gift', today()); setToast({ text: '大放送！今天的登入禮', k: 'ok', gift: true, ach: achTxt || null }); }
+    if (giftDue) { lsSet('hym:gift', String(slotNo())); setToast({ text: '大放送！犀牛送你一張', k: 'ok', gift: true, ach: achTxt || null }); }
     else setToast({ text: '新成就！', k: 'ok', say: '', img: STK.party, ach: achTxt });
   }, 1800); return () => clearTimeout(t); }, [achMine.join(','), me, all.length > 0]);
   useEffect(() => { if (me && !lsGet('hym:guide', '')) { lsSet('hym:guide', '1'); setSheet({ k: 'guide' }); } }, [me]);
