@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=40';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=40';
-import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=40';
-import { avatarSVG } from './avatars.js?v=40';
-import { iconSVG } from './icons.js?v=40';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=40';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=41';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=41';
+import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=41';
+import { avatarSVG } from './avatars.js?v=41';
+import { iconSVG } from './icons.js?v=41';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=41';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -1080,6 +1080,7 @@ function Home({ ctx }) {
 
     ${/* ③ 想做什麼，一點就到 */ ''}
     <div class="card qgrid">${[['add', STK.calc, '多人分帳'], ['owe', STK.peek, '代墊'], ['personal', STK.shop, '個人花費'], ['transfer', STK.bag, '還錢・收錢'], ['fundOut', STK.piggy, '公費請款'], ['col', STK.chest, '犀牛圖鑑'], ['shops', STK.rich, '優惠券'], ['tax', STK.wallet, '退稅收據']].map(([k, img, t]) => html`<button class="qi" key=${k} onClick=${() => (k === 'me' ? ctx.go('me') : ctx.open({ k }))}><span class="qim"><img src=${img} alt="" /></span><span>${t}</span></button>`)}</div>
+    <button class="card simbtn" onClick=${() => (ctx.final ? ctx.go('settle') : ctx.open({ k: 'sim' }))}><img src=${STK.calc} alt="" /><div class="grow"><b>${ctx.final ? '大清算清單' : '模擬大清算'}</b><span>${ctx.final ? '已經定案，看誰要給誰多少' : '現在全部加總，誰要給誰多少錢'}</span></div><span class="chev">›</span></button>
 
     ${drafts.length > 0 && html`<div class="sec"><div class="sec-h"><h2>還沒分的收據<span class="en">${drafts.length} 張</span></h2></div>
       <div class="hscroll drafts">${drafts.map(dr => html`<div class="draft" key=${dr.id}>${dr.img ? html`<${Photo} ctx=${ctx} id=${dr.img} />` : html`<div class="photo ph">沒有照片</div>`}
@@ -1166,6 +1167,35 @@ function PairSheet({ ctx, id, onClose }) {
     ${rows.length ? html`<div class="list">${rows.map(([e, v]) => { const m = meta(e); return html`<button class="item" key=${e.id} onClick=${() => ctx.open({ k: 'detail', id: e.id })}><div class=${'ico ' + m.cls}><${Ico} n=${m.ic} /></div>
       <div class="grow"><div class="t ell">${m.title}</div><div class="s ell">${dayLabel(e.date).md} · ${e.type === 'transfer' ? m.sub : v > 0 ? `我幫 ${nameOf(id)} 付的` : `${nameOf(id)} 幫我付的`}</div></div>
       <div class="amt"><b class=${v > 0 ? 'plus' : 'minus'}>${v > 0 ? '+' : '−'}${money(Math.abs(v), cur)}</b><span>${v > 0 ? '他欠我' : '我欠他'}</span></div></button>`; })}</div>` : html`<div class="empty"><img src=${STK.cheer} alt="" />我們之間沒有互相墊錢</div>`}
+  <//>`;
+}
+
+// ───────── 模擬大清算：照現在的帳試算，不會定案 ─────────
+function SimSheet({ ctx, onClose }) {
+  const { S, me, cur } = ctx; const [onlyMe, setOnlyMe] = useState(false);
+  const { rounded, transfers } = useMemo(() => settle(S.balance), [S]);
+  const mine = transfers.filter(t => t.from === me || t.to === me), rest = transfers.filter(t => t.from !== me && t.to !== me);
+  const net = rounded[me] || 0, total = transfers.reduce((a, t) => a + t.amount, 0);
+  const rows = IDS.map(id => [id, rounded[id] || 0]).filter(x => x[1] !== 0).sort((a, b) => b[1] - a[1]), mx = Math.max(1, ...rows.map(x => Math.abs(x[1])));
+  const copy = () => ctx.act.copyText([`【${CONFIG.appName}】模擬大清算（${clock(Date.now())} 試算，還沒定案）`, ...transfers.map(t => `・${nameOf(t.from)} → ${nameOf(t.to)}　¥${fmt(t.amount)}（≈ NT$${fmt(t.amount * RATE)}）`), `共 ${transfers.length} 筆轉帳。之後再記帳，數字會跟著變。`, `匯率：¥100 = NT$${(RATE * 100).toFixed(2)}（${CONFIG.rateDate}）`].join('\n'), '複製好了，貼到 LINE 群組吧');
+  const Tx = (t, i) => html`<div class=${'tx' + (t.from === me || t.to === me ? ' mine' : '')} key=${i}><${Av} id=${t.from} /><span class="arr">→</span><${Av} id=${t.to} /><div class="names"><b>${nameOf(t.from)}</b> 給<br /><b>${nameOf(t.to)}</b></div>
+    <div class="v">${money(t.amount * 100, cur)}<div class="xs ink2" style="font-family:var(--sans);font-weight:400">≈ ${money(t.amount * 100, other(cur))}</div></div></div>`;
+  return html`<${Sheet} title="模擬大清算" onClose=${onClose} full>
+    <div class="card" style="text-align:center;background:var(--lime);border-color:var(--lime)"><img src=${STK.calc} alt="" style="width:92px;margin:0 auto" />
+      <div class="sm ink2">如果現在就結帳，${nameOf(me)}</div>
+      <div class="serif" style="font-size:20px;color:var(--navy);margin-top:2px">${net > 0 ? html`總共可以收回 <span class="plus">${money(net * 100, cur)}</span>` : net < 0 ? html`總共要給出 <span class="minus">${money(-net * 100, cur)}</span>` : '剛好不欠也不被欠'}</div>
+      ${net !== 0 && html`<div class="xs ink2">≈ ${money(Math.abs(net) * 100, other(cur))}</div>`}</div>
+    <div class="note" style="margin-top:12px">這是<b>試算</b>：把大家互相墊的錢、公費全部加總抵銷，算出最少要轉幾筆。不會定案、不會通知任何人，之後再記帳數字會跟著變。</div>
+    ${transfers.length === 0 ? html`<div class="card sm ink2" style="margin-top:14px;text-align:center">目前大家互不相欠，沒有要轉的錢。</div>` : html`
+    <div class="sec"><div class="sec-h"><h2>跟我有關<span class="en">${mine.length} 筆</span></h2><button class="link" onClick=${copy}>複製全部到 LINE</button></div>
+      ${mine.length ? html`<div class="card">${mine.map(Tx)}</div>` : html`<div class="card sm ink2">你不用轉錢給任何人，也沒有人要轉給你。</div>`}</div>
+    <div class="sec"><div class="sec-h"><h2>其他人<span class="en">${rest.length} 筆</span></h2><button class="link" onClick=${() => setOnlyMe(!onlyMe)}>${onlyMe ? '展開' : '收起來'}</button></div>
+      ${!onlyMe && rest.length > 0 && html`<div class="card">${rest.map(Tx)}</div>`}
+      <p class="xs ink2" style="margin:6px 4px 0">全團共 ${transfers.length} 筆轉帳、合計 ${money(total * 100, cur)}。</p></div>
+    <div class="sec"><div class="sec-h"><h2>每個人的總帳<span class="en">含公費</span></h2><span class="xs ink2">綠＝該收　紅＝該付</span></div>
+      <div class="card">${rows.map(([id, v]) => html`<div class="bal" key=${id}><${Av} id=${id} /><div class="grow"><div class="sm">${nameOf(id)}${id === me ? html`<span class="tag ok">我</span>` : ''}</div>
+        <div class="bar"><i style=${`${v >= 0 ? 'left:50%' : 'right:50%'};width:${(Math.abs(v) / mx) * 50}%;background:var(--${v >= 0 ? 'plus' : 'minus'})`}></i></div></div>
+        <div class=${'v ' + (v > 0 ? 'plus' : 'minus')}>${v > 0 ? '+' : ''}${money(v * 100, cur)}</div></div>`)}</div></div>`}
   <//>`;
 }
 
@@ -1491,6 +1521,7 @@ function Main({ bookKey, onLock }) {
     ${sheet && sheet.k === 'guide' && html`<${GuideSheet} onClose=${close} />`}
     ${sheet && sheet.k === 'draft' && html`<${DraftSheet} ctx=${ctx} onClose=${close} />`}
     ${sheet && sheet.k === 'tax' && html`<${TaxSheet} ctx=${ctx} onClose=${close} />`}
+    ${sheet && sheet.k === 'sim' && html`<${SimSheet} ctx=${ctx} onClose=${close} />`}
     ${sheet && sheet.k === 'shops' && html`<${ShopSheet} ctx=${ctx} onClose=${close} />`}
     ${sheet && sheet.k === 'owe' && html`<${OweSheet} ctx=${ctx} onClose=${close} />`}
     ${sheet && sheet.k === 'col' && html`<${ColSheet} key=${sheet.focus || sheet.tab || 'col'} ctx=${ctx} focus=${sheet.focus} tab0=${sheet.tab} onClose=${close} />`}
