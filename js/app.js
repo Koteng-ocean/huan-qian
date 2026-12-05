@@ -1,10 +1,10 @@
 // 你還願意還錢嗎？ — 出品 KTeystoneWorks · 設計 柯騰
-import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=41';
-import { CONFIG, CATS, CAT, STK } from './config.js?v=41';
-import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=41';
-import { avatarSVG } from './avatars.js?v=41';
-import { iconSVG } from './icons.js?v=41';
-import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=41';
+import { html, render, useState, useEffect, useMemo, useRef } from './vendor/preact-htm.js?v=42';
+import { CONFIG, CATS, CAT, STK } from './config.js?v=42';
+import { createStore, newId, bookKeyOf, checkBook } from './store.js?v=42';
+import { avatarSVG } from './avatars.js?v=42';
+import { iconSVG } from './icons.js?v=42';
+import { toCents, splitEqual, splitItems, effects, summarize, settle, norm, payMap, payersOf, debts, pairsOf, allPairs, claimsOf } from './calc.js?v=42';
 
 // ───────── 小工具 ─────────
 const P = CONFIG.people, PM = Object.fromEntries(P.map(p => [p.id, p])), IDS = P.map(p => p.id), RATE = CONFIG.rate;
@@ -1170,15 +1170,45 @@ function PairSheet({ ctx, id, onClose }) {
   <//>`;
 }
 
+// ───────── 這筆轉帳是怎麼算出來的 ─────────
+function WhyBox({ ctx, t, list, onClose }) {
+  const { all, cur } = ctx, m = c => money(c, cur);
+  const D = useMemo(() => { const base = all.filter(e => !e.deleted && !(e.type === 'transfer' && e.settle)); return { S0: summarize(base, P, RATE), pairs: allPairs(base, RATE).filter(x => x.cents >= 100) }; }, [all]);
+  const side = id => { const owes = D.pairs.filter(x => x.from === id), owed = D.pairs.filter(x => x.to === id), priv = owed.reduce((a, x) => a + x.cents, 0) - owes.reduce((a, x) => a + x.cents, 0), total = D.S0.balance[id] || 0, fund = total - priv;
+    const tx = list.filter(x => x.from === id || x.to === id), planNet = tx.reduce((a, x) => a + (x.to === id ? x.amount : -x.amount), 0) * 100; return { id, owes, owed, fund, total, tx, planNet }; };
+  const A = side(t.from), B = side(t.to), direct = D.pairs.find(x => (x.from === t.from && x.to === t.to) || (x.from === t.to && x.to === t.from));
+  const via = !direct || direct.from !== t.from ? A.owes.map(x => x.to).find(c => D.pairs.some(y => y.from === c && y.to === t.to)) : null;
+  const viaA = via && D.pairs.find(x => x.from === t.from && x.to === via), viaB = via && D.pairs.find(x => x.from === via && x.to === t.to);
+  const off = [A, B].some(x => Math.abs(x.total - x.planNet) >= 200);
+  const Block = X => html`<div class="whyb" key=${X.id}><div class="whyh"><${Av} id=${X.id} size=${30} /><b>${nameOf(X.id)} 原本的帳</b></div>
+    ${X.owes.map(x => html`<div class="whyr" key=${'o' + x.to}><span>欠 ${nameOf(x.to)}</span><i class="minus">−${m(x.cents)}</i></div>`)}
+    ${X.owed.map(x => html`<div class="whyr" key=${'i' + x.from}><span>${nameOf(x.from)} 欠 ${nameOf(X.id)}</span><i class="plus">+${m(x.cents)}</i></div>`)}
+    ${Math.abs(X.fund) >= 100 && html`<div class="whyr"><span>公費結算<small>${X.fund > 0 ? '多繳的、幫公費墊的要拿回來' : '還沒繳的，或手上保管的要交出來'}</small></span><i class=${X.fund > 0 ? 'plus' : 'minus'}>${X.fund > 0 ? '+' : '−'}${m(Math.abs(X.fund))}</i></div>`}
+    ${!X.owes.length && !X.owed.length && Math.abs(X.fund) < 100 && html`<div class="whyr"><span class="ink2">沒有其他帳</span></div>`}
+    <div class="whyr sum"><span>全部加起來</span><i class=${X.total >= 0 ? 'plus' : 'minus'}>${X.total >= 0 ? '總共要收回 ' : '總共要付出 '}${m(Math.abs(X.total))}</i></div>
+    <div class="whyh2">大清算安排成 ${X.tx.length} 筆</div>
+    ${X.tx.map((x, i) => html`<div class=${'whyr' + (x.from === t.from && x.to === t.to ? ' this' : '')} key=${i}><span>${x.to === X.id ? `${nameOf(x.from)} 給 ${nameOf(X.id)}` : `給 ${nameOf(x.to)}`}${x.from === t.from && x.to === t.to ? html`<small>就是這一筆</small>` : ''}</span><i class=${x.to === X.id ? 'plus' : 'minus'}>${x.to === X.id ? '+' : '−'}${m(x.amount * 100)}</i></div>`)}
+    <div class="whyr sum"><span>加起來</span><i>${X.planNet >= 0 ? '收回 ' : '付出 '}${m(Math.abs(X.planNet))}　${Math.abs(X.total - X.planNet) < 200 ? '✓ 一樣' : ''}</i></div></div>`;
+  return html`<div class="veil" style="z-index:70" onClick=${e => e.target === e.currentTarget && onClose()}><div class="dialog why" role="dialog" aria-label="這筆是怎麼算的">
+    <h3>${nameOf(t.from)} 給 ${nameOf(t.to)} ${m(t.amount * 100)}</h3><div class="xs ink2" style="margin-bottom:10px">這筆是怎麼算出來的？</div>
+    <div class="note" style="text-align:left">${direct && direct.from === t.from ? html`他們之間直接的帳：<b>${nameOf(t.from)} 欠 ${nameOf(t.to)} ${m(direct.cents)}</b>。${Math.abs(direct.cents - t.amount * 100) >= 200 ? '金額不一樣，是因為大清算把兩個人跟其他人的帳也一起算進來了。' : ''}` : html`<b>${nameOf(t.from)} 和 ${nameOf(t.to)} 之間${direct ? '直接的帳方向不是這樣' : '沒有直接的帳'}，這筆是「代轉」。</b>`}
+      <br />大清算不是照「誰欠誰」一筆一筆還，而是先算出<b>每個人總共該付或該收多少</b>，再讓該付的人直接轉給該收的人，這樣全團轉最少筆。
+      ${via && viaA && viaB ? html`<br /><br />例如：${nameOf(t.from)} 欠 ${nameOf(via)} ${m(viaA.cents)}，${nameOf(via)} 又欠 ${nameOf(t.to)} ${m(viaB.cents)}。與其讓錢經過 ${nameOf(via)} 轉兩手，不如 ${nameOf(t.from)} 直接給 ${nameOf(t.to)}。` : direct && direct.from === t.from ? '' : html`<br /><br />也就是說：${nameOf(t.from)} 本來要還別人的錢，改成給 ${nameOf(t.to)}；本來要還 ${nameOf(t.to)} 的人，就不用再另外轉。`}
+      <br /><br /><b>每個人付出、收回的總額一塊錢都沒變</b>，下面可以對帳。</div>
+    ${off && html`<div class="note warn" style="text-align:left;margin-top:8px">清單定案之後帳本有變動，所以下面「原本的帳」跟清單會有出入。到「誰欠誰」按重新計算就會對上。</div>`}
+    ${Block(A)}${Block(B)}
+    <button class="btn" style="margin-top:14px" onClick=${onClose}>懂了</button></div></div>`;
+}
+
 // ───────── 模擬大清算：照現在的帳試算，不會定案 ─────────
 function SimSheet({ ctx, onClose }) {
-  const { S, me, cur } = ctx; const [onlyMe, setOnlyMe] = useState(false);
+  const { S, me, cur } = ctx; const [onlyMe, setOnlyMe] = useState(false), [why, setWhy] = useState(null);
   const { rounded, transfers } = useMemo(() => settle(S.balance), [S]);
   const mine = transfers.filter(t => t.from === me || t.to === me), rest = transfers.filter(t => t.from !== me && t.to !== me);
   const net = rounded[me] || 0, total = transfers.reduce((a, t) => a + t.amount, 0);
   const rows = IDS.map(id => [id, rounded[id] || 0]).filter(x => x[1] !== 0).sort((a, b) => b[1] - a[1]), mx = Math.max(1, ...rows.map(x => Math.abs(x[1])));
   const copy = () => ctx.act.copyText([`【${CONFIG.appName}】模擬大清算（${clock(Date.now())} 試算，還沒定案）`, ...transfers.map(t => `・${nameOf(t.from)} → ${nameOf(t.to)}　¥${fmt(t.amount)}（≈ NT$${fmt(t.amount * RATE)}）`), `共 ${transfers.length} 筆轉帳。之後再記帳，數字會跟著變。`, `匯率：¥100 = NT$${(RATE * 100).toFixed(2)}（${CONFIG.rateDate}）`].join('\n'), '複製好了，貼到 LINE 群組吧');
-  const Tx = (t, i) => html`<div class=${'tx' + (t.from === me || t.to === me ? ' mine' : '')} key=${i}><${Av} id=${t.from} /><span class="arr">→</span><${Av} id=${t.to} /><div class="names"><b>${nameOf(t.from)}</b> 給<br /><b>${nameOf(t.to)}</b></div>
+  const Tx = (t, i) => html`<div class=${'tx tap' + (t.from === me || t.to === me ? ' mine' : '')} key=${i} role="button" onClick=${() => setWhy(t)}><${Av} id=${t.from} /><span class="arr">→</span><${Av} id=${t.to} /><div class="names"><b>${nameOf(t.from)}</b> 給<br /><b>${nameOf(t.to)}</b></div>
     <div class="v">${money(t.amount * 100, cur)}<div class="xs ink2" style="font-family:var(--sans);font-weight:400">≈ ${money(t.amount * 100, other(cur))}</div></div></div>`;
   return html`<${Sheet} title="模擬大清算" onClose=${onClose} full>
     <div class="card" style="text-align:center;background:var(--lime);border-color:var(--lime)"><img src=${STK.calc} alt="" style="width:92px;margin:0 auto" />
@@ -1191,7 +1221,8 @@ function SimSheet({ ctx, onClose }) {
       ${mine.length ? html`<div class="card">${mine.map(Tx)}</div>` : html`<div class="card sm ink2">你不用轉錢給任何人，也沒有人要轉給你。</div>`}</div>
     <div class="sec"><div class="sec-h"><h2>其他人<span class="en">${rest.length} 筆</span></h2><button class="link" onClick=${() => setOnlyMe(!onlyMe)}>${onlyMe ? '展開' : '收起來'}</button></div>
       ${!onlyMe && rest.length > 0 && html`<div class="card">${rest.map(Tx)}</div>`}
-      <p class="xs ink2" style="margin:6px 4px 0">全團共 ${transfers.length} 筆轉帳、合計 ${money(total * 100, cur)}。</p></div>
+      <p class="xs ink2" style="margin:6px 4px 0">全團共 ${transfers.length} 筆轉帳、合計 ${money(total * 100, cur)}。<b>點任何一筆</b>可以看它是怎麼算出來的。</p></div>
+    ${why && html`<${WhyBox} ctx=${ctx} t=${why} list=${transfers} onClose=${() => setWhy(null)} />`}
     <div class="sec"><div class="sec-h"><h2>每個人的總帳<span class="en">含公費</span></h2><span class="xs ink2">綠＝該收　紅＝該付</span></div>
       <div class="card">${rows.map(([id, v]) => html`<div class="bal" key=${id}><${Av} id=${id} /><div class="grow"><div class="sm">${nameOf(id)}${id === me ? html`<span class="tag ok">我</span>` : ''}</div>
         <div class="bar"><i style=${`${v >= 0 ? 'left:50%' : 'right:50%'};width:${(Math.abs(v) / mx) * 50}%;background:var(--${v >= 0 ? 'plus' : 'minus'})`}></i></div></div>
@@ -1203,7 +1234,7 @@ function SimSheet({ ctx, onClose }) {
 function SettleTab({ ctx }) {
   const { S, me, cur, all } = ctx;
   const fin = ctx.final, live = useMemo(() => all.filter(e => !e.deleted), [all]);
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState(false), [why, setWhy] = useState(null);
   const { rounded, transfers } = useMemo(() => settle(S.balance), [S]);
   const pairs = useMemo(() => Object.entries(pairsOf(live, me, RATE)).filter(x => Math.abs(x[1]) >= 100).sort((a, b) => a[1] - b[1]), [live, me]);
   const everyone = useMemo(() => allPairs(live, RATE).filter(x => x.cents >= 100), [live]);
@@ -1218,7 +1249,7 @@ function SettleTab({ ctx }) {
   };
   const plan = ctx.plan, todo = plan.filter(t => !t.paid);
   const mine = plan.filter(t => t.from === me || t.to === me), rest = plan.filter(t => t.from !== me && t.to !== me);
-  const Tx = t => html`<div class=${'tx' + (t.from === me || t.to === me ? ' mine' : '') + (t.paid ? ' paid' : '')} key=${t.id}>
+  const Tx = t => html`<div class=${'tx tap' + (t.from === me || t.to === me ? ' mine' : '') + (t.paid ? ' paid' : '')} key=${t.id} role="button" onClick=${ev => { if (!ev.target.closest('button')) setWhy(t); }}>
     <${Av} id=${t.from} /><span class="arr">→</span><${Av} id=${t.to} /><div class="names"><b>${nameOf(t.from)}</b> 給<br /><b>${nameOf(t.to)}</b></div>
     <div class="v">${money(t.amount * 100, cur)}<div class="xs ink2" style="font-family:var(--sans);font-weight:400">≈ ${money(t.amount * 100, other(cur))}</div></div>
     ${!t.paid && (t.from === me || t.to === me) && html`<button class="mini" aria-label="複製這一筆" onClick=${() => ctx.act.copyText(`【${CONFIG.appName}】大清算\n${nameOf(t.from)} 要給 ${nameOf(t.to)} ¥${fmt(t.amount)}（≈ NT$${fmt(t.amount * RATE)}）\n匯率 ¥100 = NT$${(RATE * 100).toFixed(2)}`, '複製好了，貼給對方')}>複製</button>`}
@@ -1232,7 +1263,8 @@ function SettleTab({ ctx }) {
       <button class="btn warm" onClick=${() => ctx.open({ k: 'reveal' })}>看傲人成績</button></div>
     ${ctx.stale && html`<div class="note warn" style="margin-top:12px">清單定案之後，帳本又有新增或修改。<button class="link" onClick=${() => ctx.confirm({ text: '要依照現在的帳重新計算轉帳清單嗎？\n已經按「已付」的錢會算進去，不用重付。', ok: '重新計算', img: STK.calc, onOk: () => ctx.act.setFinal(true) })}>重新計算清單</button></div>`}
     ${plan.length > 0 && html`<div class="sec"><div class="sec-h"><h2>照這張轉就結清<span class="en">${plan.length - todo.length} / ${plan.length} 已付</span></h2><button class="link" onClick=${copy}>複製到 LINE</button></div>
-      <div class="card">${[...mine, ...rest].map(Tx)}</div><p class="xs ink2" style="margin:6px 4px 0">這張清單在按下大清算時就定案了，付一筆不會影響其他人的金額。</p></div>`}
+      <div class="card">${[...mine, ...rest].map(Tx)}</div><p class="xs ink2" style="margin:6px 4px 0"><b>點任何一筆</b>，可以看這筆錢是怎麼算出來的、為什麼是給這個人。清單在按下大清算時就定案了，付一筆不會影響其他人的金額。</p></div>`}
+    ${why && html`<${WhyBox} ctx=${ctx} t=${why} list=${plan} onClose=${() => setWhy(null)} />`}
     <div class="sec"><div class="sec-h"><h2>全員餘額<span class="en">含公費</span></h2><span class="xs ink2">綠＝該收　紅＝該付</span></div>
       <div class="card">${rows.map(([id, v]) => html`<div class="bal" key=${id}><${Av} id=${id} /><div class="grow"><div class="sm">${nameOf(id)}${id === me ? html`<span class="tag ok">我</span>` : ''}${S.fundHeld[id] >= 100 ? html`<span class="tag">手上有公費要退</span>` : ''}</div>
         <div class="bar"><i style=${`${v >= 0 ? 'left:50%' : 'right:50%'};width:${(Math.abs(v) / mx) * 50}%;background:var(--${v >= 0 ? 'plus' : 'minus'})`}></i></div></div>
