@@ -824,3 +824,13 @@ input.fld[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 
 .whyr.sum { border-top: 1px solid var(--sand) !important; font-weight: 700; color: var(--navy); } .whyr.this { background: var(--ember-soft); margin: 0 -6px; padding: 5px 6px; border-radius: 8px; }
 .tx .names { white-space: nowrap; } .tx .mini { white-space: nowrap; flex: none; }
 .tx.mine { flex-wrap: wrap; } .tx.mine .mini { flex: 1 1 40%; margin-top: 4px; }
+
+/* v43 公費獨立、付款進度、催款圖卡 */
+.simbtn.rm { background: linear-gradient(90deg, #FDEFF2, #FBDDE4); border-color: #F2C3CE; margin-top: 10px; }
+.duebtn { position: relative; cursor: pointer; } .duebtn input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
+.tag.late { background: #FBE0DC; color: #B23A26; }
+.paidchip { background: #E4F4E4; color: #2E7D4F; font-weight: 600; padding: 5px 11px; font-size: 12.5px; }
+.bal .mini { flex: none; margin-left: 6px; white-space: nowrap; }
+.rcard { border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: var(--card); aspect-ratio: 1; } .rcard img { width: 100%; display: block; -webkit-touch-callout: default; user-select: auto; } .rcard .ph { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--mute); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.rstk { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; } .rstk button { border: 2px solid var(--line); border-radius: 14px; background: var(--card); padding: 6px; } .rstk button.on { border-color: var(--ember); background: var(--ember-soft); } .rstk img { width: 100%; aspect-ratio: 1; object-fit: contain; }
